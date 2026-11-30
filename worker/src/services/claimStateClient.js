@@ -28,7 +28,7 @@ export function createClaimStateClient(customConfig = {}) {
       ...(options.headers || {}),
     };
 
-    const res = await fetch(url, { ...options, headers });
+    const res = await fetch(url, { ...options, headers, signal: AbortSignal.timeout(20000) });
 
     if (res.status === 204) {
       return null;
@@ -48,6 +48,9 @@ export function createClaimStateClient(customConfig = {}) {
   }
 
   return {
+    async reserveFingerprint(claimId, sha256) {
+      return request('/claims/'+encodeURIComponent(claimId)+'/reserve-fingerprint',{method:'POST',body:JSON.stringify({sha256})});
+    },
     async getProcessingContext(claimId) {
       return request(`/claims/${encodeURIComponent(claimId)}/context`);
     },

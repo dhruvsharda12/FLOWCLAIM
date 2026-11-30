@@ -71,6 +71,7 @@ async function bootstrap() {
 
   const reconciliationService = createReconciliationService({
     claimState,
+    ledger,
   });
 
   // 4. Router function for BullMQ jobs
