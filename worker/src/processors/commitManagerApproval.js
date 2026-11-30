@@ -20,6 +20,7 @@ export function createCommitManagerApprovalProcessor(dependencies) {
   return async function commitManagerApprovalJob(job) {
     const { claimId, managerId, reason, action = 'APPROVE' } = job.data;
     if (!claimId) throw new Error('claimId is required in commit-manager-approval payload');
+    if (!['APPROVE', 'REJECT'].includes(action)) throw new Error('Invalid manager action');
     if (!managerId) throw new Error('managerId is required in commit-manager-approval payload');
 
     const context = await claimState.getProcessingContext(claimId);
@@ -58,7 +59,8 @@ export function createCommitManagerApprovalProcessor(dependencies) {
       actor: managerId,
     });
 
-    let financialResult = { status: 'COMMITTED', ledgerEntryId: `mgr-commit-${claimId}` };
+    if (!ledger?.commitClaim) throw new Error('Real ledger dependency is required');
+    let financialResult;
 
     if (ledger?.commitClaim) {
       const period = (context.expenseDate || new Date().toISOString()).slice(0, 7);
