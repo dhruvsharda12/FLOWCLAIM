@@ -10,3 +10,32 @@ export const activePolicy=Object.freeze({
  ]});
 const validation=validatePolicy(activePolicy);
 if(!validation.ok) throw new Error("Invalid default policy: "+JSON.stringify(validation.errors));
+
+import pool from "../../config/postgresql.js";
+
+export async function initializePolicies(){
+ await pool.query("INSERT INTO expense_policies(policy_id,version,definition,is_active) VALUES($1,$2,$3,true) ON CONFLICT(policy_id,version) DO NOTHING",[activePolicy.policyId,activePolicy.version,JSON.stringify(activePolicy)]);
+}
+export async function getActivePolicy(){
+ const {rows}=await pool.query("SELECT definition FROM expense_policies WHERE is_active=true");
+ if(rows.length!==1)throw new Error("Expected exactly one active policy");
+ const policy=rows[0].definition;
+ if(!validatePolicy(policy).ok)throw new Error("Persisted policy failed validation");
+ return policy;
+}
+export async function publishPolicy(definition,actor){
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  await client.query("LOCK TABLE expense_policies IN EXCLUSIVE MODE");
+  const {rows}=await client.query("SELECT COALESCE(MAX(version),0) AS latest FROM expense_policies WHERE policy_id=$1",[activePolicy.policyId]);
+  const policy={policyId:activePolicy.policyId,version:Number(rows[0].latest)+1,name:definition.name,status:"ACTIVE",rules:definition.rules};
+  const validation=validatePolicy(policy);
+  if(!validation.ok||!policy.rules.length){await client.query("ROLLBACK");return {ok:false,errors:validation.errors||[{message:"At least one rule is required"}]};}
+  await client.query("UPDATE expense_policies SET is_active=false WHERE is_active=true");
+  await client.query("INSERT INTO expense_policies(policy_id,version,definition,is_active) VALUES($1,$2,$3,true)",[policy.policyId,policy.version,JSON.stringify(policy)]);
+  await client.query("INSERT INTO audit_events(id,actor,action,detail) VALUES(gen_random_uuid()::text,$1,'POLICY_PUBLISHED',$2)",[actor,JSON.stringify({policyId:policy.policyId,version:policy.version})]);
+  await client.query("COMMIT");
+  return {ok:true,policy};
+ }catch(e){await client.query("ROLLBACK");throw e;}finally{client.release();}
+}

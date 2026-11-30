@@ -6,6 +6,7 @@ import role from "../../middleware/roleMiddleware.js";
 import Claim from "../claims/claim.model.js";
 import {getClaimQueue,enqueueClaim,enqueueManagerApproval} from "../../integrations/bullmq/queue.js";
 import {checkDatabaseHealth} from "../../controllers/healthController.js";
+import {getActivePolicy,publishPolicy} from "../policies/policy.service.js";
 const router=Router();
 router.use(auth,role("admin"));
 const columns="id, full_name AS name, email, employee_id AS \"employeeId\", department, role, is_active AS active, manager_id AS \"managerId\"";
@@ -43,6 +44,13 @@ router.post("/claims/:id/retry",async(req,res)=>{
  else if(c.managerDecision)await enqueueManagerApproval({claimId:c.claimId,managerId:c.managerDecision.actor,action:c.managerDecision.action,reason:c.managerDecision.reason});
  else await enqueueClaim(c.claimId,c.revision||0);
  res.status(202).json({claimId:c.claimId,status:c.status});
+});
+router.get("/policies/active",async(_req,res)=>res.json(await getActivePolicy()));
+router.post("/policies",async(req,res)=>{
+ if(typeof req.body?.name!=="string"||!Array.isArray(req.body.rules)||req.body.rules.length>100)return res.status(400).json({message:"Invalid policy document"});
+ const result=await publishPolicy(req.body,req.user.employeeId);
+ if(!result.ok)return res.status(400).json({message:"Invalid policy",errors:result.errors.map(e=>e.message)});
+ res.status(201).json(result.policy);
 });
 router.get("/health",checkDatabaseHealth);
 export default router;

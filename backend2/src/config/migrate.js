@@ -1,4 +1,5 @@
 import pool from "./postgresql.js";
+import {initializePolicies} from "../modules/policies/policy.service.js";
 import {createLedger} from "../../../packages/ledger/src/index.js";
 export async function migrate(){
  await pool.query(`CREATE TABLE IF NOT EXISTS users (
@@ -13,4 +14,5 @@ export async function migrate(){
  ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_password_token VARCHAR(64);
  ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_password_expires TIMESTAMPTZ;`);
  await createLedger({pool}).migrate();
+ await initializePolicies();
 }

@@ -2,7 +2,7 @@ import { Router } from "express";
 import { timingSafeEqual } from "node:crypto";
 import Claim from "../modules/claims/claim.model.js";
 import { getReceipt } from "../integrations/s3/storage.js";
-import { activePolicy } from "../modules/policies/policy.service.js";
+import { getActivePolicy } from "../modules/policies/policy.service.js";
 import pool from "../config/postgresql.js";
 const router=Router();
 router.use((req,res,next)=>{
@@ -75,7 +75,7 @@ router.get("/claims/:id/extraction",async(req,res)=>{
  if(!c?.stageResults?.extraction?.ok) return res.sendStatus(404);
  return res.json(c.stageResults.extraction.data);
 });
-router.get("/policies/active",(_req,res)=>res.json(activePolicy));
+router.get("/policies/active",async(_req,res)=>res.json(await getActivePolicy()));
 router.get("/history/approved",async(req,res)=>{
  const filter={status:{$in:["APPROVED","PAID"]},ledgerTxId:{$type:"string"}};
  if(typeof req.query.category==="string"&&req.query.category) filter.category=req.query.category;
