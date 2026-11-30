@@ -1,0 +1,54 @@
+name: FlowClaim CI
+on:
+  push:
+    branches: [main, "refactor/**"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_DB: flowclaim_test
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d flowclaim_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      mongo:
+        image: mongo:7
+        ports: [27017:27017]
+        options: >-
+          --health-cmd "mongosh --eval 'db.adminCommand({ping:1})'"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7
+        ports: [6379:6379]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://postgres:test-only-password@127.0.0.1:5432/flowclaim_test
+      MONGO_URI: mongodb://127.0.0.1:27017/flowclaim_test
+      REDIS_URL: redis://127.0.0.1:6379
+      JWT_SECRET: integration-only-jwt-secret-000000000000000
+      INTERNAL_API_TOKEN: integration-only-internal-token-000000000000
+      EMAIL_USER: test@example.com
+      EMAIL_PASS: not-a-real-credential
+      FRONTEND_URL: http://localhost:5173
+      RUN_INTEGRATION: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm run setup
+      - run: npm test
+      - run: npm run test:backend
+      - run: npm run test:integration
+      - run: npm run build:frontend
