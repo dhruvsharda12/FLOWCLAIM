@@ -404,3 +404,6 @@ button, input, select, textarea {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--fc-text-muted);
 }
+
+/* Unified workspace palette, including login and account forms. */
+:root{--fc-bg-base:#f3f5f8;--fc-bg-subtle:#e9edf3;--fc-bg-inset:#e5eaf2;--fc-surface:#fff;--fc-border:#dfe4ec;--fc-text-primary:#182336;--fc-text-secondary:#45536a;--fc-text-muted:#66758a;--fc-brand-primary:#263c60;--fc-brand-primary-hover:#192b48;--fc-brand-primary-text:#fff;--fc-accent-warm:#315a89;--fc-accent-gold:#203e69}

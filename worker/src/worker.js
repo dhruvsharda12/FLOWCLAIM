@@ -5,6 +5,7 @@
 
 import 'dotenv/config';
 import pg from 'pg';
+import sharp from 'sharp';
 import { createLedger } from '../../packages/ledger/src/index.js';
 import * as policyEngine from '../../packages/policy-engine/src/index.js';
 import { createAnomalyEngine } from '../../packages/anomaly-engine/src/index.js';
@@ -14,7 +15,7 @@ import { config } from './config/index.js';
 import { QUEUE_NAME, JOB_NAMES } from './queues/claimQueue.js';
 import { createClaimStateClient } from './services/claimStateClient.js';
 import { createReceiptStorageClient } from './integrations/s3Client.js';
-import { createFraudEngine, createMemoryFingerprintStore, createRedisFingerprintStore } from '@flowclaim/fraud-engine';
+import { createFraudEngine, createRedisFingerprintStore } from '@flowclaim/fraud-engine';
 import { createReceiptAiAdapter } from './services/stageAdapters.js';
 import { createProcessClaimProcessor } from './processors/processClaim.js';
 import { createCommitManagerApprovalProcessor } from './processors/commitManagerApproval.js';
@@ -23,25 +24,13 @@ import { createReconciliationService } from './services/reconciliationService.js
 async function bootstrap() {
   console.log(`[FlowClaim Worker] Initializing on queue '${QUEUE_NAME}' (env: ${config.env})...`);
 
-  // 1. Initialize Redis connection
-  let redisConnection;
-  try {
-    redisConnection = new Redis(config.redisUrl, {
-      maxRetriesPerRequest: null,
-      enableReadyCheck: false,
-    });
-  } catch (err) {
-    console.warn(`[FlowClaim Worker] Could not connect to Redis at ${config.redisUrl}, running in offline mode.`);
-  }
-
-  // 2. Setup FingerprintStore (Redis or in-memory fallback)
-  const fingerprintStore = redisConnection
-    ? createRedisFingerprintStore(redisConnection)
-    : createMemoryFingerprintStore();
-
+  const redisConnection = new Redis(config.redisUrl, { maxRetriesPerRequest:null, enableReadyCheck:false });
+  const fingerprintStore = createRedisFingerprintStore(redisConnection);
   const fraudEngine = createFraudEngine({
     store: fingerprintStore,
-    config: { hammingThreshold: config.worker.hammingThreshold },
+    config: { hammingThreshold: config.worker.hammingThreshold,
+      decodeImage: async bytes => new Uint8Array(await sharp(Buffer.from(bytes),{limitInputPixels:25000000}).rotate().flatten({background:'#ffffff'}).resize(9,8,{fit:'fill'}).greyscale().raw().toBuffer())
+    },
   });
 
   // 3. Initialize ports and stage services
@@ -51,7 +40,7 @@ async function bootstrap() {
   if (!process.env.DATABASE_URL || !process.env.INTERNAL_API_TOKEN || !config.gemini.apiKey || !process.env.GEMINI_MODEL) throw new Error('DATABASE_URL, INTERNAL_API_TOKEN, GEMINI_API_KEY and GEMINI_MODEL are required');
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
   const ledger = createLedger({ pool });
-  await ledger.migrate();
+  await pool.query('SELECT 1 FROM ledger_entries LIMIT 0');
   const anomalyEngine = createAnomalyEngine({ config: { k: 5, threshold: 2.5 } });
 
   const processClaimProcessor = createProcessClaimProcessor({
@@ -89,10 +78,6 @@ async function bootstrap() {
     }
   }
 
-  if (!redisConnection) {
-    console.log('[FlowClaim Worker] Offline mode initialized successfully.');
-    return { close: async () => {} };
-  }
 
   // 5. Initialize BullMQ Worker
   const worker = new Worker(QUEUE_NAME, jobRouter, {
@@ -100,6 +85,10 @@ async function bootstrap() {
     concurrency: config.worker.concurrency,
   });
 
+  worker.on('error', err => console.error('Worker connection error:',err.message));
+  await worker.waitUntilReady();
+  const reconcileTimer=setInterval(()=>reconciliationService.reconcile().catch(e=>console.error('Reconciliation:',e.message)),60000);
+  reconcileTimer.unref();
   worker.on('completed', (job) => {
     console.log(`[FlowClaim Worker] Job '${job.name}' (id: ${job.id}) COMPLETED.`);
   });
@@ -123,6 +112,7 @@ async function bootstrap() {
   // Graceful shutdown handling
   const shutdown = async (signal) => {
     console.log(`[FlowClaim Worker] Received ${signal}. Shutting down gracefully...`);
+    clearInterval(reconcileTimer);
     await worker.close();
     if (redisConnection) redisConnection.disconnect();
     await pool.end();

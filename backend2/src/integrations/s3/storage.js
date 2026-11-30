@@ -23,4 +23,5 @@ export async function saveReceipt(employeeId, bytes) {
   return { receiptKey: receipt.key, contentType };
 }
 export const findOwnedReceipt = (key, employeeId) => Receipt.exists({ key, employeeId });
+export const initializeReceiptStorage = () => Receipt.init();
 export const getReceipt = key => Receipt.findOne({ key });

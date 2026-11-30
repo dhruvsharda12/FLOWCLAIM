@@ -28,11 +28,7 @@ export const createRateLimiter = ({
 
       const key = `${keyPrefix}:${ip}`;
 
-      const current = await redis.incr(key);
-
-      if (current === 1) {
-        await redis.expire(key, windowSeconds);
-      }
+      const current = Number(await redis.eval("local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],ARGV[1]) end; return n",1,key,windowSeconds));
 
       const ttl = await redis.ttl(key);
       res.setHeader("X-RateLimit-Limit", max);
@@ -48,9 +44,8 @@ export const createRateLimiter = ({
 
       next();
     } catch (error) {
-      // Fail-open: do not block legitimate requests if Redis has a transient error
-      console.warn("Rate limiter warning (bypassed):", error.message);
-      next();
+      console.warn('Rate limiter unavailable:',error.message);
+      return res.status(503).json({success:false,message:'Authentication temporarily unavailable'});
     }
   };
 };

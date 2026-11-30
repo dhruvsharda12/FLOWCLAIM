@@ -44,7 +44,7 @@ export default function Register() {
     try {
       setLoading(true);
       await register(formData);
-      navigate('/dashboard');
+      navigate('/');
     } catch (err) {
       setError(err.message || 'Registration failed.');
     } finally {

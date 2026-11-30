@@ -4,7 +4,7 @@ import env from "../../config/env.js";
 let queue;
 export function getClaimQueue() {
   if (!queue) {
-    const connection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: 1, enableOfflineQueue: false, connectTimeout: 5000 });
+    const connection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: 1, enableOfflineQueue: true, connectTimeout: 5000, commandTimeout: 10000 });
     queue = new Queue("claim-processing", { connection });
     queue.on("error", err => console.error("Claim queue:", err.message));
   }

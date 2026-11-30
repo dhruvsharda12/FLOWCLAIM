@@ -130,11 +130,7 @@ export function createReceiptExtractor({ client, config = {} }) {
           taxMinor: validData.taxMinor,
           totalMinor: validData.totalMinor,
           lineItems: Array.isArray(validData.lineItems) ? validData.lineItems : [],
-          fieldConfidence: validData.fieldConfidence || {
-            merchant: 0.95,
-            totalMinor: 0.98,
-            transactionDate: 0.92,
-          },
+          fieldConfidence: validData.fieldConfidence || {},
           modelId: model,
           extractedAt: new Date().toISOString(),
         },

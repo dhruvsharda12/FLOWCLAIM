@@ -58,13 +58,14 @@ export function createVerifyFunction() {
         if (!candidate.claimId || candidate.claimId === claimId) continue;
 
         let candidateExt = null;
-        try {
-          candidateExt = await lookup.getExtraction(candidate.claimId);
-        } catch {
-          // If lookup fails, treat as unverified candidate
+        candidateExt = await lookup.getExtraction(candidate.claimId);
+        if (!candidateExt) {
+          if (finalVerdict !== 'CONFIRMED_DUPLICATE') {
+            finalVerdict = 'NEEDS_REVIEW';
+            matchedClaimId = candidate.claimId;
+          }
+          continue;
         }
-
-        if (!candidateExt) continue;
 
         const candidateNormMerchant = normalizeMerchant(candidateExt.merchant);
         const candidateNormDate = normalizeDate(candidateExt.transactionDate);

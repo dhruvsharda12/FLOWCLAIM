@@ -71,6 +71,17 @@ export async function commitClaim(pool, input) {
       };
     }
 
+    const retry = await client.query(
+      "SELECT entry_id, balance_before_minor, balance_after_minor FROM ledger_entries WHERE idempotency_key = $1",
+      [idempotencyKey]
+    );
+    if (retry.rows.length) {
+      const entry = retry.rows[0];
+      await client.query('COMMIT');
+      return { status:'ALREADY_COMMITTED', ledgerEntryId:entry.entry_id,
+        balanceBeforeMinor:toSafeInteger(entry.balance_before_minor),
+        balanceAfterMinor:toSafeInteger(entry.balance_after_minor) };
+    }
     const budget = budgetRes.rows[0];
     const budgetId = budget.budget_id;
     const limitMinor = toSafeInteger(budget.limit_minor);

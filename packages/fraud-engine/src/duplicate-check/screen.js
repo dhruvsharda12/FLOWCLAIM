@@ -30,7 +30,8 @@ export function createScreenFunction(store, config = {}) {
     if (!bytes || bytes.length === 0) throw new Error('Receipt bytes cannot be empty');
 
     const sha256 = computeSha256(bytes);
-    const dhash = await computeDHash(bytes);
+    const dhash = contentType === 'application/pdf' ? null :
+      await computeDHash(config.decodeImage ? await config.decodeImage(bytes) : bytes);
 
     // 1. Bloom filter pre-screen for exact SHA-256
     const bloomPositive = await store.bloomHasSha256(sha256);
@@ -44,7 +45,7 @@ export function createScreenFunction(store, config = {}) {
     }
 
     // 2. Perceptual dHash candidate search within hammingThreshold
-    const rawCandidates = await store.findDhashCandidates(dhash, hammingThreshold);
+    const rawCandidates = dhash ? await store.findDhashCandidates(dhash, hammingThreshold) : [];
     const candidates = rawCandidates
       .filter((c) => c.claimId !== claimId)
       .map((c) => ({
@@ -58,8 +59,8 @@ export function createScreenFunction(store, config = {}) {
 
     // 3. Register current claim's fingerprints in store (idempotent)
     await store.bloomAddSha256(sha256);
-    await store.setClaimIdBySha256(sha256, claimId);
-    await store.addDhash(claimId, dhash);
+    if (!exactDuplicateOf) await store.setClaimIdBySha256(sha256, claimId);
+    if (dhash) await store.addDhash(claimId, dhash);
 
     return {
       claimId,
