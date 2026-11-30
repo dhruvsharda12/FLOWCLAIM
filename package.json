@@ -1,2 +1,16 @@
 {
+  "name": "flowclaim",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "setup": "npm --prefix backend2 install && npm --prefix worker install && npm --prefix frontend install",
+    "dev:backend": "npm --prefix backend2 run dev",
+    "dev:worker": "npm --prefix worker start",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build:frontend": "npm --prefix frontend run build",
+    "test": "node --test packages/fraud-engine/tests/*.test.js packages/policy-engine/tests/*.test.js packages/anomaly-engine/tests/*.test.js packages/receipt-ai/tests/*.test.js packages/ledger/tests/*.test.js worker/tests/*.test.js",
+    "test:backend": "npm --prefix backend2 test",
+    "test:integration": "npm --prefix backend2 run test:integration",
+    "bootstrap:admin": "npm --prefix backend2 run bootstrap:admin"
+  }
 }

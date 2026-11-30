@@ -1,10 +1,10 @@
 import { Queue } from "bullmq";
 import Redis from "ioredis";
 import env from "../../config/env.js";
-let queue;
+let queue,connection;
 export function getClaimQueue() {
   if (!queue) {
-    const connection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: 1, enableOfflineQueue: true, connectTimeout: 5000, commandTimeout: 10000 });
+    connection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: 1, enableOfflineQueue: true, connectTimeout: 5000, commandTimeout: 10000 });
     queue = new Queue("claim-processing", { connection });
     queue.on("error", err => console.error("Claim queue:", err.message));
   }
@@ -24,3 +24,5 @@ export async function enqueueManagerApproval(data) {
     removeOnComplete: false, removeOnFail: false
   });
 }
+
+export async function closeClaimQueue(){if(queue)await queue.close();connection?.disconnect();queue=undefined;connection=undefined;}

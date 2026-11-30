@@ -1,129 +1,32 @@
-import { test, describe, beforeEach } from 'node:test';
-import assert from 'node:assert/strict';
-import { createProcessClaimProcessor } from '../src/processors/processClaim.js';
-import { createCommitManagerApprovalProcessor } from '../src/processors/commitManagerApproval.js';
-import { createFraudEngine, createMemoryFingerprintStore } from '../../packages/fraud-engine/src/index.js';
-import { createReceiptAiAdapter } from '../src/services/stageAdapters.js';
-
-describe('Worker pipeline integration and retry tests', () => {
-  let mockState;
-  let savedStages;
-  let transitions;
-
-  beforeEach(() => {
-    savedStages = {};
-    transitions = [];
-    mockState = {
-      claimId: 'claim-pipe-1',
-      status: 'QUEUED',
-      employeeId: 'emp-101',
-      employeeRole: 'EMPLOYEE',
-      category: 'MEALS',
-      claimedAmountMinor: 50000,
-      businessPurpose: 'Team lunch',
-      expenseDate: '2026-11-15',
-      receipt: {
-        objectKey: 'receipts/claim-pipe-1.png',
-        contentType: 'image/png',
-      },
-    };
-  });
-
-  const mockClaimState = {
-    async getProcessingContext(id) {
-      return { ...mockState, claimId: id };
-    },
-    async transition({ claimId, from, to, transitionKey, reason, actor }) {
-      transitions.push({ from, to, transitionKey });
-      mockState.status = to;
-      return { status: to, applied: true };
-    },
-    async saveStageResult(claimId, stage, result) {
-      savedStages[stage] = result;
-    },
-    async recordFailure() {},
-    async getActivePolicy() {
-      return { policyId: 'active-1', version: 1, rules: [] };
-    },
-    async getApprovedExpenses() {
-      return [];
-    },
-  };
-
-  const mockStorage = {
-    async getObject() {
-      return {
-        bytes: Buffer.from('test receipt bytes'),
-        contentType: 'image/png',
-      };
-    },
-  };
-
-  test('end-to-end happy path progresses through all stages to APPROVED', async () => {
-    const store = createMemoryFingerprintStore();
-    const fraudEngine = createFraudEngine({ store });
-    const receiptAi = createReceiptAiAdapter();
-
-    const processClaim = createProcessClaimProcessor({
-      claimState: mockClaimState,
-      storage: mockStorage,
-      fraudEngine,
-      receiptAi,
-    });
-
-    const result = await processClaim({ data: { claimId: 'claim-pipe-1' } });
-
-    assert.equal(result.status, 'APPROVED');
-    assert.equal(mockState.status, 'APPROVED');
-
-    // Verify stage results were saved
-    assert.ok(savedStages.fraud, 'Fraud stage result saved');
-    assert.ok(savedStages.extraction, 'Extraction stage result saved');
-    assert.ok(savedStages.policy, 'Policy stage result saved');
-    assert.ok(savedStages.anomaly, 'Anomaly stage result saved');
-    assert.ok(savedStages.financial, 'Financial stage result saved');
-    assert.ok(savedStages.decision, 'Decision stage result saved');
-  });
-
-  test('idempotent replay of already APPROVED claim exits early without modifying state', async () => {
-    mockState.status = 'APPROVED';
-    const initialTransitionCount = transitions.length;
-
-    const store = createMemoryFingerprintStore();
-    const fraudEngine = createFraudEngine({ store });
-    const receiptAi = createReceiptAiAdapter();
-
-    const processClaim = createProcessClaimProcessor({
-      claimState: mockClaimState,
-      storage: mockStorage,
-      fraudEngine,
-      receiptAi,
-    });
-
-    const result = await processClaim({ data: { claimId: 'claim-pipe-1' } });
-    assert.equal(result.skipped, true);
-    assert.equal(transitions.length, initialTransitionCount, 'No new transitions applied');
-  });
-
-  test('commitManagerApproval processor transitions NEEDS_REVIEW to APPROVED with manager audit', async () => {
-    mockState.status = 'NEEDS_REVIEW';
-
-    const commitApproval = createCommitManagerApprovalProcessor({
-      claimState: mockClaimState,
-    });
-
-    const result = await commitApproval({
-      data: {
-        claimId: 'claim-pipe-1',
-        managerId: 'mgr-999',
-        reason: 'Legitimate business expense approved upon review',
-        action: 'APPROVE',
-      },
-    });
-
-    assert.equal(result.status, 'APPROVED');
-    assert.equal(result.decision.decidedBy, 'MANAGER');
-    assert.equal(result.decision.managerId, 'mgr-999');
-    assert.equal(result.decision.managerReason, 'Legitimate business expense approved upon review');
-  });
-});
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {createProcessClaimProcessor} from "../src/processors/processClaim.js";
+import {createCommitManagerApprovalProcessor} from "../src/processors/commitManagerApproval.js";
+import * as policyEngine from "../../packages/policy-engine/src/index.js";
+import {createAnomalyEngine} from "../../packages/anomaly-engine/src/index.js";
+function fixture({amount=50000,extracted=50000,budget=100000,auditRate=0,duplicate=false,extractFailure=false}={}){
+ const date=new Date().toISOString().slice(0,10);
+ const c={claimId:"claim-1",employeeId:"EMP-1",employeeRole:"employee",category:"Food",claimedAmountMinor:amount,currency:"INR",businessPurpose:"Client meal",expenseDate:date,receipt:{objectKey:"receipt"},status:"QUEUED",revision:0,stageResults:{}};
+ const transitions=[],commits=[];
+ let failAfterCommit=false;
+ const claimState={
+  getProcessingContext:async()=>structuredClone(c),
+  reserveFingerprint:async()=>duplicate?{reserved:false,matchedClaimId:"other"}:{reserved:true},
+  transition:async({from,to})=>{assert.equal(c.status,from);c.status=to;transitions.push(to);},
+  saveStageResult:async(_id,stage,data)=>{if(failAfterCommit&&stage==="financial"){failAfterCommit=false;throw Error("state service unavailable");}c.stageResults[stage]=structuredClone(data);},
+  getActivePolicy:async()=>({policyId:"p",version:1,name:"Test policy",status:"ACTIVE",rules:[{ruleId:"amount",code:"AMOUNT",description:"Receipt total matches",severity:"BLOCKING",dependsOn:[],condition:{field:"derived.claimedMatchesReceipt",op:"eq",value:true}}]}),
+  getApprovedExpenses:async()=>[]
+ };
+ const ledger={commitClaim:async input=>{const previous=commits.find(x=>x.idempotencyKey===input.idempotencyKey);if(previous)return {status:"ALREADY_COMMITTED",ledgerEntryId:"real-test-entry"};if(input.amountMinor>budget)return {status:"INSUFFICIENT_BUDGET"};commits.push(input);return {status:"COMMITTED",ledgerEntryId:"real-test-entry"};}};
+ const deps={claimState,storage:{getObject:async()=>({bytes:Buffer.from("receipt"),contentType:"image/png"})},fraudEngine:{screen:async()=>({dhash:"1234567812345678",candidates:[]}),verify:async()=>({verdict:"NOT_DUPLICATE"})},receiptAi:{extract:async()=>extractFailure?{ok:false,retryable:true,message:"unavailable"}:{ok:true,data:{merchant:"Test merchant",transactionDate:date,currency:"INR",totalMinor:extracted}},summarize:async()=>({text:"Explanation only"})},policyEngine,anomalyEngine:createAnomalyEngine({config:{k:5}}),ledger,auditRate,auditSecret:"test-only-secret"};
+ return {c,commits,transitions,deps,run:()=>createProcessClaimProcessor(deps)({data:{claimId:c.claimId,revision:0}}),manager:createCommitManagerApprovalProcessor(deps),failOnce:()=>{failAfterCommit=true;}};
+}
+test("verified claim commits and approves only once",async()=>{const f=fixture();assert.equal((await f.run()).status,"APPROVED");assert.equal(f.commits.length,1);await f.run();assert.equal(f.commits.length,1);});
+test("insufficient budget never approves",async()=>{const f=fixture({budget:100});assert.equal((await f.run()).status,"REJECTED");assert.equal(f.commits.length,0);});
+test("exact duplicates cannot reach ledger",async()=>{const f=fixture({duplicate:true});assert.equal((await f.run()).status,"POSSIBLE_DUPLICATE");assert.equal(f.commits.length,0);});
+test("receipt mismatch requires correction",async()=>{const f=fixture({extracted:1});assert.equal((await f.run()).status,"NEEDS_CORRECTION");assert.equal(f.commits.length,0);});
+test("audit requires manager decision before any financial commitment",async()=>{const f=fixture({auditRate:100});assert.equal((await f.run()).status,"NEEDS_REVIEW");assert.equal(f.commits.length,0);f.c.managerDecision={action:"APPROVE",actor:"manager-1",reason:"Receipt verified"};assert.equal((await f.manager({data:{claimId:f.c.claimId,managerId:"manager-1",action:"APPROVE",reason:"Receipt verified"}})).status,"APPROVED");assert.equal(f.commits.length,1);});
+test("missing real dependencies fail closed",async()=>{const f=fixture();delete f.deps.ledger;await assert.rejects(f.run,/dependencies/);assert.equal(f.commits.length,0);});
+test("retryable extraction failure stays in parsing and never commits",async()=>{const f=fixture({extractFailure:true});await assert.rejects(f.run,/unavailable/);assert.equal(f.c.status,"PARSING");assert.equal(f.commits.length,0);});
+test("recovery after ledger commitment uses the same idempotency key",async()=>{const f=fixture();f.failOnce();await assert.rejects(f.run,/state service/);assert.equal(f.c.status,"FINANCIAL_CHECK");assert.equal(f.commits.length,1);assert.equal((await f.run()).status,"APPROVED");assert.equal(f.commits.length,1);});
+test("manager cannot authorize a duplicate claim",async()=>{const f=fixture({duplicate:true});await f.run();f.c.managerDecision={action:"APPROVE",actor:"manager-1"};await assert.rejects(()=>f.manager({data:{claimId:f.c.claimId,managerId:"manager-1",action:"APPROVE",reason:"Override"}}),/requirements/);assert.equal(f.commits.length,0);});

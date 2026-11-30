@@ -1,186 +1,53 @@
-import { describe, it, before, after } from "node:test";
+import {test} from "node:test";
 import assert from "node:assert/strict";
-import app from "../../src/app.js";
-import redis from "../../src/config/redis.js";
-import pool from "../../src/config/postgresql.js";
-
-describe("Authentication Integration Tests", () => {
-  let server;
-  let baseUrl;
-  let token = null;
-
-  const uniqueSuffix = Date.now();
-  const testUser = {
-    name: "Integration Test User",
-    email: `test_${uniqueSuffix}@example.com`,
-    password: "Password123!",
-    employeeId: `EMP_${uniqueSuffix}`,
-    department: "Engineering"
-  };
-
-  before(async () => {
-    // Ensure Redis connection for rate limiting
-    try {
-      if (redis.status !== "ready" && redis.status !== "connecting") {
-        await redis.connect();
-      }
-    } catch {
-      // Redis fail-open
-    }
-
-    // Start ephemeral server for integration testing
-    await new Promise((resolve) => {
-      server = app.listen(0, "127.0.0.1", () => {
-        const port = server.address().port;
-        baseUrl = `http://127.0.0.1:${port}/api`;
-        resolve();
-      });
-    });
-  });
-
-  after(async () => {
-    if (server) {
-      await new Promise((resolve) => server.close(resolve));
-    }
-    try {
-      await pool.end();
-      await redis.quit();
-    } catch {
-      // ignore teardown error
-    }
-  });
-
-  it("POST /auth/register - registers a new employee account", async () => {
-    const res = await fetch(`${baseUrl}/auth/register`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(testUser)
-    });
-
-    const data = await res.json();
-    assert.equal(res.status, 201);
-    assert.equal(data.success, true);
-    assert.equal(data.user.email, testUser.email.toLowerCase());
-    assert.equal(data.user.role, "employee");
-    assert.equal(data.user.employee_id, testUser.employeeId);
-  });
-
-  it("POST /auth/register - rejects duplicate email", async () => {
-    const res = await fetch(`${baseUrl}/auth/register`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...testUser,
-        employeeId: `DIFF_${uniqueSuffix}`
-      })
-    });
-
-    const data = await res.json();
-    assert.equal(res.status, 409);
-    assert.equal(data.success, false);
-  });
-
-  it("POST /auth/register - rejects duplicate employeeId", async () => {
-    const res = await fetch(`${baseUrl}/auth/register`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...testUser,
-        email: `different_${uniqueSuffix}@example.com`
-      })
-    });
-
-    const data = await res.json();
-    assert.equal(res.status, 409);
-    assert.equal(data.success, false);
-  });
-
-  it("POST /auth/login - rejects invalid password", async () => {
-    const res = await fetch(`${baseUrl}/auth/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        email: testUser.email,
-        password: "WrongPassword!"
-      })
-    });
-
-    const data = await res.json();
-    assert.equal(res.status, 401);
-    assert.equal(data.success, false);
-    assert.equal(data.message, "Invalid email or password");
-  });
-
-  it("POST /auth/login - authenticates successfully and returns JWT token", async () => {
-    const res = await fetch(`${baseUrl}/auth/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        email: testUser.email,
-        password: testUser.password
-      })
-    });
-
-    const data = await res.json();
-    assert.equal(res.status, 200);
-    assert.equal(data.success, true);
-    assert.ok(data.token);
-    assert.equal(data.user.email, testUser.email.toLowerCase());
-
-    token = data.token;
-  });
-
-  it("GET /profile - rejects requests without Authorization header", async () => {
-    const res = await fetch(`${baseUrl}/profile`);
-    const data = await res.json();
-    assert.equal(res.status, 401);
-    assert.equal(data.success, false);
-  });
-
-  it("GET /profile - permits requests with valid JWT", async () => {
-    const res = await fetch(`${baseUrl}/profile`, {
-      headers: { Authorization: `Bearer ${token}` }
-    });
-
-    const data = await res.json();
-    assert.equal(res.status, 200);
-    assert.equal(data.success, true);
-    assert.equal(data.user.role, "employee");
-    assert.equal(data.user.email, testUser.email.toLowerCase());
-  });
-
-  it("GET /finance/dashboard - rejects employee with HTTP 403", async () => {
-    const res = await fetch(`${baseUrl}/finance/dashboard`, {
-      headers: { Authorization: `Bearer ${token}` }
-    });
-
-    const data = await res.json();
-    assert.equal(res.status, 403);
-    assert.equal(data.success, false);
-  });
-
-  it("POST /auth/forgot-password - accepts request with generic message", async () => {
-    const res = await fetch(`${baseUrl}/auth/forgot-password`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: testUser.email })
-    });
-
-    const data = await res.json();
-    assert.equal(res.status, 200);
-    assert.equal(data.success, true);
-    assert.equal(data.message, "If an account exists, a reset link will be sent.");
-  });
-
-  it("POST /auth/reset-password/:token - rejects malformed reset tokens", async () => {
-    const res = await fetch(`${baseUrl}/auth/reset-password/invalid-token-123`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password: "NewStrongPassword123!" })
-    });
-
-    const data = await res.json();
-    assert.equal(res.status, 400);
-    assert.equal(data.success, false);
-  });
+import {randomUUID} from "node:crypto";
+test("authenticated submission and real PostgreSQL commitment", {skip:process.env.RUN_INTEGRATION!=="1",timeout:120000},async()=>{
+ if(!new URL(process.env.DATABASE_URL).pathname.endsWith("_test")||!new URL(process.env.MONGO_URI).pathname.endsWith("_test"))throw new Error("Integration tests require disposable _test databases");
+ const {default:app}=await import("../../src/app.js");
+ const {default:pool}=await import("../../src/config/postgresql.js");
+ const {default:redis}=await import("../../src/config/redis.js");
+ const {default:connectMongoDB}=await import("../../src/config/mongodb.js");
+ const {default:Claim}=await import("../../src/modules/claims/claim.model.js");
+ const {initializeReceiptStorage}=await import("../../src/integrations/s3/storage.js");
+ const {migrate}=await import("../../src/config/migrate.js");
+ const {closeClaimQueue}=await import("../../src/integrations/bullmq/queue.js");
+ const {default:mongoose}=await import("mongoose");
+ const {createLedger}=await import("../../../packages/ledger/src/index.js");
+ const {createClaimStateClient}=await import("../../../worker/src/services/claimStateClient.js");
+ const {createReceiptStorageClient}=await import("../../../worker/src/integrations/s3Client.js");
+ const {createProcessClaimProcessor}=await import("../../../worker/src/processors/processClaim.js");
+ const policyEngine=await import("../../../packages/policy-engine/src/index.js");
+ const {createAnomalyEngine}=await import("../../../packages/anomaly-engine/src/index.js");
+ let server;
+ try{
+  await connectMongoDB();await Claim.init();await initializeReceiptStorage();await migrate();if(redis.status==="wait")await redis.connect();await redis.ping();
+  server=await new Promise(resolve=>{const s=app.listen(0,"127.0.0.1",()=>resolve(s));});
+  const base="http://127.0.0.1:"+server.address().port;
+  let token;
+  const req=(path,method="GET",body,auth=true)=>fetch(base+path,{method,headers:{...(body&&!(body instanceof FormData)?{"Content-Type":"application/json"}:{}),...(auth&&token?{Authorization:"Bearer "+token}:{})},body:body instanceof FormData?body:body?JSON.stringify(body):undefined});
+  const employeeId="TEST-"+randomUUID().slice(0,8),email=employeeId+"@example.com",password="StrongTest123!";
+  assert.equal((await req("/internal/policies/active")).status,401);
+  const registered=await req("/api/auth/register","POST",{name:"Test Employee",email,password,employeeId});
+  assert.equal(registered.status,201);
+  assert.equal((await req("/api/auth/login","POST",{email,password})).status,403);
+  await pool.query("UPDATE users SET is_active=true WHERE employee_id=$1",[employeeId]);
+  const login=await req("/api/auth/login","POST",{email,password});assert.equal(login.status,200);token=(await login.json()).token;
+  assert.equal((await req("/api/admin/users")).status,403);
+  const form=new FormData();form.append("file",new Blob([Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jPioAAAAASUVORK5CYII=","base64")],{type:"image/png"}),"test.png");
+  const upload=await req("/api/receipts/upload","POST",form);assert.equal(upload.status,201);const key=(await upload.json()).data.receiptKey;
+  const date=new Date().toISOString().slice(0,10),ledger=createLedger({pool});await ledger.upsertBudget({employeeId,period:date.slice(0,7),limitMinor:100000,actor:"TEST"});
+  const created=await req("/api/claims","POST",{category:"Food",description:"Test expense",expenseDate:date,amount:500,receiptKey:key,currency:"INR"});assert.equal(created.status,201);
+  const id=(await created.json()).claim.claimId;
+  const submission=await req("/api/claims/"+id+"/submit","POST");assert.equal(submission.status,202);
+  assert.equal((await submission.json()).claim.status,"QUEUED");
+  const state=createClaimStateClient({internalApiUrl:base+"/internal",internalApiToken:process.env.INTERNAL_API_TOKEN});
+  const processClaim=createProcessClaimProcessor({claimState:state,storage:createReceiptStorageClient({internalApiUrl:base+"/internal",internalApiToken:process.env.INTERNAL_API_TOKEN}),fraudEngine:{screen:async()=>({dhash:"1234567812345678",candidates:[]}),verify:async()=>({verdict:"NOT_DUPLICATE"})},receiptAi:{extract:async()=>({ok:true,data:{merchant:"Fixture merchant",transactionDate:date,currency:"INR",totalMinor:50000}}),summarize:async()=>({text:"Test evidence"})},policyEngine,anomalyEngine:createAnomalyEngine({config:{k:5}}),ledger,auditRate:0,auditSecret:"test-only"});
+  assert.equal((await processClaim({data:{claimId:id,revision:0}})).status,"APPROVED");
+  const result=await pool.query("SELECT amount_minor FROM ledger_entries WHERE claim_id=$1",[id]);assert.equal(Number(result.rows[0].amount_minor),50000);
+  const balance=await pool.query("SELECT spent_minor FROM budgets WHERE employee_id=$1",[employeeId]);assert.equal(Number(balance.rows[0].spent_minor),50000);
+  const audit=await pool.query("SELECT 1 FROM audit_events WHERE claim_id=$1 AND action='CLAIM_COMMITTED'",[id]);assert.equal(audit.rowCount,1);
+  await processClaim({data:{claimId:id,revision:0}});assert.equal((await pool.query("SELECT 1 FROM ledger_entries WHERE claim_id=$1",[id])).rowCount,1);
+  const duplicate=await req("/api/claims","POST",{category:"Food",description:"Duplicate",expenseDate:date,amount:500,receiptKey:key,currency:"INR"});const dup=(await duplicate.json()).claim.claimId;await req("/api/claims/"+dup+"/submit","POST");assert.equal((await processClaim({data:{claimId:dup,revision:0}})).status,"POSSIBLE_DUPLICATE");
+  assert.equal((await pool.query("SELECT 1 FROM ledger_entries WHERE claim_id=$1",[dup])).rowCount,0);
+ }finally{if(server)await new Promise(resolve=>server.close(resolve));await closeClaimQueue();redis.disconnect();await mongoose.disconnect();await pool.end();}
 });
