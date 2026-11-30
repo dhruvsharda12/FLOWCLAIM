@@ -1,21 +1,15 @@
-
 import express from "express";
 import cors from "cors";
+import env from "./config/env.js";
 import router from "./routes/index.js";
-
-const app = express();
-
-app.use(cors());
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
-
-app.get("/health", (req, res) => {
-    res.status(200).json({
-        success: true,
-        message: "FlowClaim backend is running"
-    });
-});
-
-app.use("/api", router);
-
+import internalRouter from "./routes/internal.routes.js";
+const app=express();
+app.disable("x-powered-by");
+app.use(cors({origin:env.FRONTEND_URL}));
+app.use(express.json({limit:"1mb"}));
+app.use("/api",router);
+app.use("/internal",internalRouter);
+app.get("/health",(_req,res)=>res.json({success:true}));
+app.use((_req,res)=>res.status(404).json({message:"Route not found"}));
+app.use((err,_req,res,_next)=>{console.error("API failure:",err.message);res.status(500).json({message:"Operation failed"});});
 export default app;

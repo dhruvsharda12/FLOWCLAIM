@@ -50,6 +50,8 @@ const claimSchema = new mongoose.Schema(
     stageResults: { type: mongoose.Schema.Types.Mixed, default: () => ({}) },
     transitions: { type: [mongoose.Schema.Types.Mixed], default: [] },
     failures: { type: [mongoose.Schema.Types.Mixed], default: [] },
+    exactHash: { type: String, unique: true, sparse: true },
+    managerDecision: { type: mongoose.Schema.Types.Mixed },
     ledgerTxId: { type: String, default: null },
     policyViolations: {
       type: [String],
