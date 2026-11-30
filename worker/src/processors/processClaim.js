@@ -31,6 +31,9 @@ export function createProcessClaimProcessor(dependencies) {
   } = dependencies;
 
   return async function processClaimJob(job) {
+    if (!policyEngine?.evaluatePolicy || !anomalyEngine?.score || !ledger?.commitClaim) {
+      throw new Error('Policy, anomaly and ledger dependencies are required');
+    }
     const { claimId } = job.data;
     if (!claimId) throw new Error('Missing claimId in process-claim job payload');
 
@@ -247,7 +250,8 @@ export function createProcessClaimProcessor(dependencies) {
       actor: 'SYSTEM',
     });
 
-    let financialResult = { status: 'COMMITTED', ledgerEntryId: `mock-entry-${claimId}` };
+    if (!ledger?.commitClaim) throw new Error('Real ledger dependency is required');
+    let financialResult;
 
     if (ledger?.commitClaim) {
       const period = (context.expenseDate || new Date().toISOString()).slice(0, 7);
