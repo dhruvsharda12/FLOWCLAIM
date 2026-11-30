@@ -1,12 +1,4 @@
-export const CLAIM_STATUS = {
-  DRAFT: "Draft",
-  SUBMITTED: "Submitted",
-  PENDING_MANAGER: "Pending Manager Approval",
-  PENDING_FINANCE: "Pending Finance Review",
-  APPROVED: "Approved",
-  REJECTED: "Rejected",
-  NEEDS_CORRECTION: "Needs Correction",
-  PAID: "Paid"
-};
-
+export const CLAIM_STATUS = Object.freeze(Object.fromEntries([
+  'DRAFT','QUEUED','SCREENING','PARSING','POLICY_CHECK','ANOMALY_CHECK','FINANCIAL_CHECK','NEEDS_REVIEW','POSSIBLE_DUPLICATE','NEEDS_CORRECTION','APPROVED','REJECTED','PROCESSING_FAILED','PAYMENT_PENDING','PAID'
+].map(s => [s,s])));
 export default CLAIM_STATUS;
