@@ -9,7 +9,7 @@ describe('Stage 2 Fraud Screening unit tests', () => {
 
   beforeEach(() => {
     store = createMemoryFingerprintStore();
-    screen = createScreenFunction(store, { hammingThreshold: 5 });
+    screen = createScreenFunction(store, { hammingThreshold: 5, decodeImage: async bytes => new Uint8Array(72).fill(bytes[0]) });
   });
 
   test('fresh claim returns CLEAR status', async () => {

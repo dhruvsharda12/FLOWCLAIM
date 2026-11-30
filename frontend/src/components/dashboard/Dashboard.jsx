@@ -1,5 +1,5 @@
 import React,{useCallback,useEffect,useState} from "react";
-import {Plus,RefreshCw,FileText,CheckCircle2,Clock,AlertTriangle,Search,ArrowUpRight} from "lucide-react";
+import {Plus,RefreshCw,FileText,CheckCircle2,AlertTriangle,Search,ArrowUpRight} from "lucide-react";
 import {useAuth} from "../../context/AuthContext";
 import {apiRequest} from "../../services/api";
 import Navbar from "../layout/Navbar";
@@ -12,8 +12,8 @@ const review=["NEEDS_REVIEW","POSSIBLE_DUPLICATE","NEEDS_CORRECTION"];
 export default function Dashboard(){
  const {user,role}=useAuth(),manager=role==="manager";
  const [claims,setClaims]=useState([]),[busy,setBusy]=useState(true),[error,setError]=useState(""),[search,setSearch]=useState(""),[filter,setFilter]=useState("ALL"),[open,setOpen]=useState(false),[correction,setCorrection]=useState(null),[selected,setSelected]=useState(null);
- const load=useCallback(async()=>{setBusy(true);try{const r=await apiRequest(manager?"/manager/claims":"/claims/my");setClaims(r.claims);setError("");}catch(e){setError(e.message);}finally{setBusy(false);}},[manager]);
- useEffect(()=>{load();},[load]);
+ const load=useCallback(async(silent=false)=>{if(silent!==true)setBusy(true);try{const r=await apiRequest(manager?"/manager/claims":"/claims/my");setClaims(r.claims);setError("");}catch(e){setError(e.message);}finally{setBusy(false);}},[manager]);
+ useEffect(()=>{load();const timer=setInterval(()=>load(true),10000);return()=>clearInterval(timer);},[load]);
  const current=claims.find(c=>c.claimId===selected);
  const shown=claims.filter(c=>(filter==="ALL"||c.status===filter)&&[c.description,c.claimId,c.category,c.employeeId].some(v=>String(v||"").toLowerCase().includes(search.toLowerCase())));
  const total=claims.reduce((s,c)=>s+(c.amountMinor||0),0),approved=claims.filter(c=>["APPROVED","PAID"].includes(c.status)),pending=claims.filter(c=>review.includes(c.status));

@@ -110,6 +110,7 @@ export function evaluatePolicy({ policy, facts }) {
         message: `Prerequisite rule '${unpassedPrereq}' did not pass`,
         skippedBecause: unpassedPrereq,
       });
+      if (rule.severity !== 'INFO') violations.push({code:rule.code,description:`Required check not evaluated: ${rule.description}`,severity:rule.severity,ruleId:rule.ruleId});
       continue;
     }
 

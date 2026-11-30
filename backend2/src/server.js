@@ -1,6 +1,7 @@
 import app from "./app.js";
 import env from "./config/env.js";
 import connectMongoDB from "./config/mongodb.js";
+import pool from "./config/postgresql.js";
 import redis from "./config/redis.js";
 import Claim from "./modules/claims/claim.model.js";
 import {initializeReceiptStorage} from "./integrations/s3/storage.js";
@@ -15,6 +16,8 @@ async function start(){
  if(redis.status==="wait")await redis.connect();
  await redis.ping();
  const recover=async()=>{
+  const {rows:paid}=await pool.query("SELECT claim_id,recorded_by,paid_at FROM reimbursements");
+  for(const r of paid)await Claim.updateOne({claimId:r.claim_id,status:"APPROVED"},{$set:{status:"PAID"},$push:{transitions:{from:"APPROVED",to:"PAID",reason:"External payment confirmed by finance",actor:r.recorded_by,timestamp:r.paid_at}}});
   const pending=await Claim.find({$or:[{status:{$in:["QUEUED","SCREENING","PARSING","POLICY_CHECK","ANOMALY_CHECK","FINANCIAL_CHECK"]}},{status:{$in:["NEEDS_REVIEW","POSSIBLE_DUPLICATE"]},managerDecision:{$exists:true}}]}).limit(200).lean();
   for(const c of pending){
    const key=c.managerDecision?"manager-"+c.claimId:"verify-"+c.claimId+"-"+(c.revision||0);

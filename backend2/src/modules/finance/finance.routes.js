@@ -29,7 +29,10 @@ router.get("/reimbursements",async(req,res)=>{
 router.post("/reimbursements/:id/settle",async(req,res)=>{
  const p=z.object({paymentReference:z.string().trim().min(3).max(128)}).safeParse(req.body);
  if(!p.success)return res.status(400).json({message:"External payment reference required"});
- const id=req.params.id,client=await pool.connect();
+ const id=req.params.id;
+ const claim=await Claim.findOne({claimId:id,status:{$in:["APPROVED","PAID"]}}).lean();
+ if(!claim?.ledgerTxId)return res.status(409).json({message:"Claim approval is not yet finalized"});
+ const client=await pool.connect();
  try{
   await client.query("BEGIN");
   const {rows}=await client.query("SELECT entry_id,employee_id,amount_minor FROM ledger_entries WHERE claim_id=$1 FOR UPDATE",[id]);
