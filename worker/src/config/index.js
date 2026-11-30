@@ -7,7 +7,7 @@ export const config = Object.freeze({
   env: process.env.NODE_ENV || 'development',
   redisUrl: process.env.REDIS_URL || 'redis://localhost:6379',
   internalApiUrl: (process.env.INTERNAL_API_URL || 'http://localhost:5000/internal').replace(/\/$/, ''),
-  internalApiToken: process.env.INTERNAL_API_TOKEN || 'flowclaim-internal-secret-token',
+  internalApiToken: process.env.INTERNAL_API_TOKEN || '',
   postgresUrl: process.env.POSTGRES_URL || 'postgres://flowclaim:flowclaim@localhost:5432/flowclaim',
 
   // S3 / MinIO Configuration
