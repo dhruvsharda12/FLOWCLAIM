@@ -4,17 +4,16 @@
   "description": "BullMQ asynchronous background worker service for FlowClaim expense verification",
   "type": "module",
   "main": "src/worker.js",
-  "imports": {
-    "@flowclaim/fraud-engine": "../packages/fraud-engine/src/index.js"
-  },
   "scripts": {
     "start": "node src/worker.js",
-    "test": "node --test tests/**/*.test.js"
+    "test": "node --test"
   },
   "dependencies": {
-    "@flowclaim/fraud-engine": "workspace:*",
+    "@flowclaim/fraud-engine": "file:../packages/fraud-engine",
     "bullmq": "^5.41.0",
-    "ioredis": "^5.4.1"
+    "ioredis": "^5.4.1",
+    "pg": "^8.13.0",
+    "dotenv": "^16.4.7"
   },
   "devDependencies": {}
 }
