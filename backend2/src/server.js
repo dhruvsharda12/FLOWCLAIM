@@ -1,44 +1,16 @@
-
 import app from "./app.js";
 import env from "./config/env.js";
 import connectMongoDB from "./config/mongodb.js";
-import pool from "./config/postgresql.js";
 import redis from "./config/redis.js";
-
-const startServer = async () => {
-    // 1. Connect MongoDB
-    try {
-        await connectMongoDB();
-    } catch (err) {
-        console.warn("MongoDB connection warning:", err.message);
-    }
-
-    // 2. Test PostgreSQL
-    try {
-        await pool.query("SELECT NOW()");
-        console.log("PostgreSQL connected successfully");
-    } catch (err) {
-        console.warn("PostgreSQL connection warning:", err.message);
-    }
-
-    // 3. Connect Redis
-    try {
-        await redis.connect();
-        await redis.ping();
-        console.log("Upstash Redis connected successfully");
-    } catch (err) {
-        console.warn("Redis connection warning:", err.message);
-    }
-
-    // 4. Start Express server
-    try {
-        app.listen(env.PORT, () => {
-            console.log(`FlowClaim server running on port ${env.PORT}`);
-        });
-    } catch (error) {
-        console.error("Server startup failed:", error.message);
-        process.exit(1);
-    }
-};
-
-startServer();
+import Claim from "./modules/claims/claim.model.js";
+import {migrate} from "./config/migrate.js";
+async function start(){
+ if(!process.env.INTERNAL_API_TOKEN||process.env.INTERNAL_API_TOKEN.length<32)throw new Error("INTERNAL_API_TOKEN must be at least 32 characters");
+ await connectMongoDB();
+ await Claim.init();
+ await migrate();
+ if(redis.status==="wait")await redis.connect();
+ await redis.ping();
+ app.listen(env.PORT,()=>console.log("FlowClaim API listening on "+env.PORT));
+}
+start().catch(err=>{console.error("Startup failed:",err.message);process.exit(1);});
