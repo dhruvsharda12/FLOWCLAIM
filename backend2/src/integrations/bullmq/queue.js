@@ -1,21 +1,26 @@
-/**
- * Queue configuration and job contract definitions for background workers.
- */
-
-export const QUEUES = {
-  RECEIPT_PROCESSING: "receipt-processing",
-  AUDIT_LOGGING: "audit-logging",
-  EMAIL_NOTIFICATION: "email-notification"
-};
-
-export const createReceiptJobPayload = ({ claimId, employeeId, receiptUrl }) => ({
-  claimId,
-  employeeId,
-  receiptUrl,
-  timestamp: new Date().toISOString()
-});
-
-export default {
-  QUEUES,
-  createReceiptJobPayload
-};
+import { Queue } from "bullmq";
+import Redis from "ioredis";
+import env from "../../config/env.js";
+let queue;
+export function getClaimQueue() {
+  if (!queue) {
+    const connection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: 1, enableOfflineQueue: false, connectTimeout: 5000 });
+    queue = new Queue("claim-processing", { connection });
+    queue.on("error", err => console.error("Claim queue:", err.message));
+  }
+  return queue;
+}
+export async function enqueueClaim(claimId) {
+  return getClaimQueue().add("process-claim", { claimId }, {
+    jobId: "verify-" + claimId, attempts: 5,
+    backoff: { type: "exponential", delay: 2000 },
+    removeOnComplete: false, removeOnFail: false
+  });
+}
+export async function enqueueManagerApproval(data) {
+  return getClaimQueue().add("commit-manager-approval", data, {
+    jobId: "manager-" + data.claimId, attempts: 5,
+    backoff: { type: "exponential", delay: 2000 },
+    removeOnComplete: false, removeOnFail: false
+  });
+}
