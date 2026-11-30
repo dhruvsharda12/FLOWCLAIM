@@ -3,6 +3,11 @@
  * Main entry point for the BullMQ background worker daemon.
  */
 
+import 'dotenv/config';
+import pg from 'pg';
+import { createLedger } from '../../packages/ledger/src/index.js';
+import * as policyEngine from '../../packages/policy-engine/src/index.js';
+import { createAnomalyEngine } from '../../packages/anomaly-engine/src/index.js';
 import { Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { config } from './config/index.js';
@@ -42,17 +47,26 @@ async function bootstrap() {
   // 3. Initialize ports and stage services
   const claimState = createClaimStateClient();
   const storage = createReceiptStorageClient();
-  const receiptAi = createReceiptAiAdapter();
+  const receiptAi = createReceiptAiAdapter({ apiKey: config.gemini.apiKey, config: { model: config.gemini.model } });
+  if (!process.env.DATABASE_URL || !process.env.INTERNAL_API_TOKEN || !config.gemini.apiKey || !process.env.GEMINI_MODEL) throw new Error('DATABASE_URL, INTERNAL_API_TOKEN, GEMINI_API_KEY and GEMINI_MODEL are required');
+  const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+  const ledger = createLedger({ pool });
+  await ledger.migrate();
+  const anomalyEngine = createAnomalyEngine({ config: { k: 5, threshold: 2.5 } });
 
   const processClaimProcessor = createProcessClaimProcessor({
     claimState,
     storage,
     fraudEngine,
     receiptAi,
+    policyEngine,
+    anomalyEngine,
+    ledger,
   });
 
   const commitManagerApprovalProcessor = createCommitManagerApprovalProcessor({
     claimState,
+    ledger,
   });
 
   const reconciliationService = createReconciliationService({
@@ -110,6 +124,7 @@ async function bootstrap() {
     console.log(`[FlowClaim Worker] Received ${signal}. Shutting down gracefully...`);
     await worker.close();
     if (redisConnection) redisConnection.disconnect();
+    await pool.end();
     process.exit(0);
   };
 
