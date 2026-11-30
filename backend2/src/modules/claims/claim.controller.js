@@ -1,148 +1,33 @@
-import { randomBytes } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import Claim from "./claim.model.js";
 import { createClaimSchema } from "./claim.validator.js";
-import { validateClaimPolicy } from "../policies/policy.service.js";
-import { CLAIM_STATUS } from "../../constants/claimStatus.js";
+import { findOwnedReceipt } from "../../integrations/s3/storage.js";
+import { enqueueClaim } from "../../integrations/bullmq/queue.js";
 
-export const createClaim = async (req, res) => {
-  try {
-    const validation = createClaimSchema.safeParse(req.body);
-    if (!validation.success) {
-      return res.status(400).json({
-        success: false,
-        message: "Validation failed",
-        errors: validation.error.issues.map((i) => i.message)
-      });
-    }
-
-    const claimId = `CLM-${Date.now().toString(36).toUpperCase()}-${randomBytes(2).toString("hex").toUpperCase()}`;
-
-    const newClaim = new Claim({
-      claimId,
-      employeeId: req.user.employeeId,
-      ...validation.data,
-      status: CLAIM_STATUS.DRAFT
-    });
-
-    await newClaim.save();
-
-    return res.status(201).json({
-      success: true,
-      message: "Expense claim created successfully as draft",
-      claim: newClaim
-    });
-  } catch (error) {
-    console.error("Create claim error:", error.message);
-    return res.status(500).json({
-      success: false,
-      message: "Unable to create claim"
-    });
-  }
-};
-
-export const getMyClaims = async (req, res) => {
-  try {
-    const claims = await Claim.find({ employeeId: req.user.employeeId })
-      .sort({ createdAt: -1 })
-      .lean();
-
-    return res.status(200).json({
-      success: true,
-      claims
-    });
-  } catch (error) {
-    console.error("Get claims error:", error.message);
-    return res.status(500).json({
-      success: false,
-      message: "Unable to fetch claims"
-    });
-  }
-};
-
-export const getClaimById = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const claim = await Claim.findOne({ claimId: id }).lean();
-
-    if (!claim) {
-      return res.status(404).json({
-        success: false,
-        message: "Claim not found"
-      });
-    }
-
-    // Enforce ownership: employees can only view their own claims
-    if (req.user.role === "employee" && claim.employeeId !== req.user.employeeId) {
-      return res.status(403).json({
-        success: false,
-        message: "Access denied. You can only view your own claims."
-      });
-    }
-
-    return res.status(200).json({
-      success: true,
-      claim
-    });
-  } catch (error) {
-    console.error("Get claim by ID error:", error.message);
-    return res.status(500).json({
-      success: false,
-      message: "Unable to fetch claim details"
-    });
-  }
-};
-
-export const submitClaim = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const claim = await Claim.findOne({ claimId: id });
-
-    if (!claim) {
-      return res.status(404).json({
-        success: false,
-        message: "Claim not found"
-      });
-    }
-
-    if (claim.employeeId !== req.user.employeeId) {
-      return res.status(403).json({
-        success: false,
-        message: "You can only submit your own claims."
-      });
-    }
-
-    if (claim.status !== CLAIM_STATUS.DRAFT && claim.status !== CLAIM_STATUS.NEEDS_CORRECTION) {
-      return res.status(400).json({
-        success: false,
-        message: `Claim cannot be submitted from status '${claim.status}'`
-      });
-    }
-
-    // Run deterministic policy checks
-    const policyResult = validateClaimPolicy({
-      amount: claim.amount,
-      category: claim.category,
-      expenseDate: claim.expenseDate,
-      receiptUrl: claim.receiptUrl
-    });
-
-    claim.policyViolations = policyResult.violations;
-    claim.status = CLAIM_STATUS.PENDING_MANAGER;
-
-    await claim.save();
-
-    return res.status(200).json({
-      success: true,
-      message: policyResult.isCompliant
-        ? "Claim submitted successfully for manager approval."
-        : "Claim submitted with policy warnings and flagged for review.",
-      claim
-    });
-  } catch (error) {
-    console.error("Submit claim error:", error.message);
-    return res.status(500).json({
-      success: false,
-      message: "Unable to submit claim"
-    });
-  }
-};
+export async function createClaim(req,res) {
+  if(req.user.role !== "employee") return res.status(403).json({message:"Employee role required"});
+  const parsed = createClaimSchema.safeParse(req.body);
+  if(!parsed.success) return res.status(400).json({message:"Invalid claim",errors:parsed.error.issues.map(i=>i.message)});
+  const data = parsed.data;
+  if(!await findOwnedReceipt(data.receiptKey,req.user.employeeId)) return res.status(404).json({message:"Receipt not found"});
+  const claim = await Claim.create({...data,claimId:randomUUID(),employeeId:req.user.employeeId,amountMinor:Math.round(data.amount*100),status:"DRAFT"});
+  return res.status(201).json({success:true,claim});
+}
+export async function getMyClaims(req,res) {
+  return res.json({success:true,claims:await Claim.find({employeeId:req.user.employeeId}).sort({createdAt:-1}).lean()});
+}
+export async function getClaimById(req,res) {
+  const claim = await Claim.findOne({claimId:req.params.id,employeeId:req.user.employeeId}).lean();
+  if(!claim) return res.status(404).json({message:"Claim not found"});
+  return res.json({success:true,claim});
+}
+export async function submitClaim(req,res) {
+  if(req.user.role !== "employee") return res.status(403).json({message:"Employee role required"});
+  const filter={claimId:req.params.id,employeeId:req.user.employeeId};
+  let claim=await Claim.findOneAndUpdate({...filter,status:"DRAFT"},{$set:{status:"QUEUED"},$push:{transitions:{from:"DRAFT",to:"QUEUED",actor:req.user.employeeId,timestamp:new Date()}}},{new:true});
+  if(!claim) claim=await Claim.findOne({...filter,status:"QUEUED"});
+  if(!claim) return res.status(409).json({message:"Claim does not exist or cannot be submitted"});
+  try { await enqueueClaim(claim.claimId); }
+  catch { return res.status(503).json({message:"Claim saved; queue unavailable. Retry submission.",claimId:claim.claimId}); }
+  return res.status(202).json({success:true,message:"Queued for verification",claim});
+}
