@@ -38,10 +38,10 @@ router.get("/stats/processing",async(req,res)=>{
 router.post("/claims/:id/retry",async(req,res)=>{
  const c=await Claim.findOne({claimId:req.params.id,status:{$in:["QUEUED","SCREENING","PARSING","POLICY_CHECK","ANOMALY_CHECK","FINANCIAL_CHECK","NEEDS_REVIEW","POSSIBLE_DUPLICATE"]}}).lean();
  if(!c||(["NEEDS_REVIEW","POSSIBLE_DUPLICATE"].includes(c.status)&&!c.managerDecision))return res.status(409).json({message:"Claim cannot be retried"});
- const job=await getClaimQueue().getJob((c.managerDecision?"manager-":"verify-")+c.claimId);
+ const job=await getClaimQueue().getJob(c.managerDecision?"manager-"+c.claimId:"verify-"+c.claimId+"-"+(c.revision||0));
  if(job){if(await job.getState()!=="failed")return res.status(409).json({message:"Only failed jobs can be retried"});await job.retry();}
  else if(c.managerDecision)await enqueueManagerApproval({claimId:c.claimId,managerId:c.managerDecision.actor,action:c.managerDecision.action,reason:c.managerDecision.reason});
- else await enqueueClaim(c.claimId);
+ else await enqueueClaim(c.claimId,c.revision||0);
  res.status(202).json({claimId:c.claimId,status:c.status});
 });
 router.get("/health",checkDatabaseHealth);

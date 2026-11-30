@@ -5,22 +5,27 @@ export function createProcessClaimProcessor({claimState,storage,fraudEngine,rece
   if(!policyEngine?.evaluatePolicy||!policyEngine?.validatePolicy||!anomalyEngine?.score||!ledger?.commitClaim||!auditSecret||!Number.isFinite(auditRate)||auditRate<0||auditRate>100) throw new Error("Required verification dependencies or audit configuration missing");
   const {claimId}=job.data;
   const c=await claimState.getProcessingContext(claimId);
+  const revision=c.revision||0;
+  if((job.data.revision||0)!==revision)return {claimId,status:c.status,skipped:true};
   let state=c.status;
   const stages=c.stageResults||{};
-  const save=async(stage,result)=>{await claimState.saveStageResult(claimId,stage,result);stages[stage]=result;};
-  const move=async(to,reason)=>{await claimState.transition({claimId,from:state,to,transitionKey:"claim:"+claimId+":"+state+"-"+to,reason,actor:"SYSTEM"});state=to;};
+  const save=async(stage,result)=>{await claimState.saveStageResult(claimId,stage,result,revision);stages[stage]=result;};
+  const move=async(to,reason)=>{await claimState.transition({claimId,from:state,to,revision,transitionKey:"claim:"+claimId+":"+revision+":"+state+"-"+to,reason,actor:"SYSTEM"});state=to;};
   const done=()=>({claimId,status:state});
   if(!["QUEUED","SCREENING","PARSING","POLICY_CHECK","ANOMALY_CHECK","FINANCIAL_CHECK"].includes(state)||c.managerDecision) return {...done(),skipped:true};
   if(state==="QUEUED") await move("SCREENING");
   if(state==="SCREENING"){
    const receipt=await storage.getObject(c.receipt.objectKey);
    const sha256=createHash("sha256").update(receipt.bytes).digest("hex");
-   const reservation=await claimState.reserveFingerprint(claimId,sha256);
+   const reservation=await claimState.reserveFingerprint(claimId,sha256,revision);
    if(!reservation.reserved){
     await save("fraud",{verification:{verdict:"CONFIRMED_DUPLICATE",matchedClaimId:reservation.matchedClaimId}});
     await move("POSSIBLE_DUPLICATE","Exact receipt already reserved");return done();
    }
-   const screen=await fraudEngine.screen({claimId,...receipt});
+   let screen;
+   try{screen=await fraudEngine.screen({claimId,...receipt});}catch(e){throw new Error("Receipt screening failed: "+e.message);}
+   // Persistent reservation, not a stale Redis cache, is authoritative for exact matches.
+   screen.exactDuplicateOf=null;
    await save("fraud",{screen});
    await move("PARSING");
   }

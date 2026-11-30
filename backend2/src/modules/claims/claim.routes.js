@@ -4,7 +4,8 @@ import {
   createClaim,
   getMyClaims,
   getClaimById,
-  submitClaim
+  submitClaim,
+  correctClaim
 } from "./claim.controller.js";
 
 const router = Router();
@@ -16,5 +17,6 @@ router.post("/", createClaim);
 router.get("/my", getMyClaims);
 router.get("/:id", getClaimById);
 router.post("/:id/submit", submitClaim);
+router.patch("/:id", correctClaim);
 
 export default router;

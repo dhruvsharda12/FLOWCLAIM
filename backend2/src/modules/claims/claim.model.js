@@ -36,10 +36,6 @@ const claimSchema = new mongoose.Schema(
       trim: true,
       default: ""
     },
-    receiptUrl: {
-      type: String,
-      default: null
-    },
     status: {
       type: String,
       enum: Object.values(CLAIM_STATUS),
@@ -50,6 +46,7 @@ const claimSchema = new mongoose.Schema(
     stageResults: { type: mongoose.Schema.Types.Mixed, default: () => ({}) },
     transitions: { type: [mongoose.Schema.Types.Mixed], default: [] },
     failures: { type: [mongoose.Schema.Types.Mixed], default: [] },
+    revision: { type: Number, default: 0 },
     exactHash: { type: String, unique: true, sparse: true },
     managerDecision: { type: mongoose.Schema.Types.Mixed },
     ledgerTxId: { type: String, default: null },

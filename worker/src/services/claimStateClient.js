@@ -48,22 +48,22 @@ export function createClaimStateClient(customConfig = {}) {
   }
 
   return {
-    async reserveFingerprint(claimId, sha256) {
-      return request('/claims/'+encodeURIComponent(claimId)+'/reserve-fingerprint',{method:'POST',body:JSON.stringify({sha256})});
+    async reserveFingerprint(claimId, sha256,revision) {
+      return request('/claims/'+encodeURIComponent(claimId)+'/reserve-fingerprint',{method:'POST',body:JSON.stringify({sha256,revision})});
     },
     async getProcessingContext(claimId) {
       return request(`/claims/${encodeURIComponent(claimId)}/context`);
     },
 
-    async transition({ claimId, from, to, transitionKey, reason, actor = 'SYSTEM' }) {
+    async transition({ claimId, from, to, transitionKey, reason, actor = 'SYSTEM',revision }) {
       return request(`/claims/${encodeURIComponent(claimId)}/transitions`, {
         method: 'POST',
-        body: JSON.stringify({ from, to, transitionKey, reason, actor }),
+        body: JSON.stringify({ from, to, transitionKey, reason, actor,revision }),
       });
     },
 
-    async saveStageResult(claimId, stage, result) {
-      await request(`/claims/${encodeURIComponent(claimId)}/stages/${encodeURIComponent(stage)}`, {
+    async saveStageResult(claimId, stage, result,revision) {
+      await request(`/claims/${encodeURIComponent(claimId)}/stages/${encodeURIComponent(stage)}${revision===undefined?"":"?revision="+revision}`, {
         method: 'PUT',
         body: JSON.stringify(result),
       });

@@ -10,9 +10,9 @@ export function getClaimQueue() {
   }
   return queue;
 }
-export async function enqueueClaim(claimId) {
-  return getClaimQueue().add("process-claim", { claimId }, {
-    jobId: "verify-" + claimId, attempts: 5,
+export async function enqueueClaim(claimId, revision=0) {
+  return getClaimQueue().add("process-claim", { claimId,revision }, {
+    jobId: "verify-" + claimId + "-" + revision, attempts: 5,
     backoff: { type: "exponential", delay: 2000 },
     removeOnComplete: false, removeOnFail: false
   });

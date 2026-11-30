@@ -18,7 +18,7 @@ const stages=new Set(["fraud","extraction","policy","anomaly","audit","financial
 router.get("/claims/:id/context",async(req,res)=>{
  const c=await Claim.findOne({claimId:req.params.id}).lean();
  if(!c) return res.status(404).json({message:"Claim not found"});
- return res.json({claimId:c.claimId,status:c.status,employeeId:c.employeeId,employeeRole:"employee",category:c.category,claimedAmountMinor:c.amountMinor,currency:c.currency,businessPurpose:c.description,expenseDate:c.expenseDate,receipt:{objectKey:c.receiptKey},stageResults:c.stageResults||{},managerDecision:c.managerDecision});
+ return res.json({claimId:c.claimId,status:c.status,revision:c.revision||0,employeeId:c.employeeId,employeeRole:"employee",category:c.category,claimedAmountMinor:c.amountMinor,currency:c.currency,businessPurpose:c.description,expenseDate:c.expenseDate,receipt:{objectKey:c.receiptKey},stageResults:c.stageResults||{},managerDecision:c.managerDecision});
 });
 router.get("/receipts/:key",async(req,res)=>{
  const receipt=await getReceipt(req.params.key);
@@ -27,10 +27,10 @@ router.get("/receipts/:key",async(req,res)=>{
  res.type(receipt.contentType).send(Buffer.from(receipt.bytes));
 });
 router.post("/claims/:id/reserve-fingerprint",async(req,res)=>{
- const {sha256}=req.body;
+ const {sha256,revision}=req.body;
  if(typeof sha256!=="string"||!/^[a-f0-9]{64}$/.test(sha256)) return res.status(400).json({message:"Invalid fingerprint"});
  try {
-  const c=await Claim.findOneAndUpdate({claimId:req.params.id,status:"SCREENING",$or:[{exactHash:{$exists:false}},{exactHash:sha256}]},{$set:{exactHash:sha256}},{new:true});
+  const c=await Claim.findOneAndUpdate({claimId:req.params.id,status:"SCREENING",revision,$or:[{exactHash:{$exists:false}},{exactHash:sha256}]},{$set:{exactHash:sha256}},{new:true});
   if(!c) return res.status(409).json({message:"Invalid reservation state"});
   return res.json({reserved:true});
  }catch(e){
@@ -40,9 +40,9 @@ router.post("/claims/:id/reserve-fingerprint",async(req,res)=>{
  }
 });
 router.post("/claims/:id/transitions",async(req,res)=>{
- const {from,to,transitionKey,reason,actor="SYSTEM"}=req.body;
+ const {from,to,transitionKey,reason,actor="SYSTEM",revision}=req.body;
  if(!edges[from]?.includes(to)||typeof transitionKey!=="string"||transitionKey.length>250) return res.status(400).json({message:"Illegal transition"});
- const filter={claimId:req.params.id,status:from,"transitions.transitionKey":{$ne:transitionKey}};
+ const filter={claimId:req.params.id,status:from,...(revision===undefined?{}:{revision}),"transitions.transitionKey":{$ne:transitionKey}};
  const set={status:to};
  if(to==="APPROVED"){
   const c=await Claim.findOne({claimId:req.params.id}).lean();
@@ -59,7 +59,8 @@ router.post("/claims/:id/transitions",async(req,res)=>{
 });
 router.put("/claims/:id/stages/:stage",async(req,res)=>{
  if(!stages.has(req.params.stage)) return res.status(400).json({message:"Unknown stage"});
- const result=await Claim.updateOne({claimId:req.params.id,status:{$nin:["DRAFT","PAID","REJECTED","APPROVED"]}},{$set:{["stageResults."+req.params.stage]:req.body}});
+ const revision=req.query.revision===undefined?undefined:Number(req.query.revision);
+ const result=await Claim.updateOne({claimId:req.params.id,...(revision===undefined?{}:{revision}),status:{$nin:["DRAFT","PAID","REJECTED","APPROVED"]}},{$set:{["stageResults."+req.params.stage]:req.body}});
  if(!result.matchedCount) return res.status(409).json({message:"Claim unavailable for stage updates"});
  return res.json({success:true});
 });
