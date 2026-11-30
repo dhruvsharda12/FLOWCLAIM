@@ -48,6 +48,9 @@ export function createClaimStateClient(customConfig = {}) {
   }
 
   return {
+    async reserveSemantic(claimId,revision) {
+      return request('/claims/'+encodeURIComponent(claimId)+'/reserve-semantic',{method:'POST',body:JSON.stringify({revision})});
+    },
     async reserveFingerprint(claimId, sha256,revision) {
       return request('/claims/'+encodeURIComponent(claimId)+'/reserve-fingerprint',{method:'POST',body:JSON.stringify({sha256,revision})});
     },

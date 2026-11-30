@@ -1,5 +1,6 @@
 import { Router } from "express";
-import { timingSafeEqual } from "node:crypto";
+import { timingSafeEqual, createHash } from "node:crypto";
+import { normalizeMerchant } from "../../../packages/fraud-engine/src/index.js";
 import Claim from "../modules/claims/claim.model.js";
 import { getReceipt } from "../integrations/s3/storage.js";
 import { getActivePolicy } from "../modules/policies/policy.service.js";
@@ -13,12 +14,12 @@ router.use((req,res,next)=>{
  if(a.length!==b.length||!timingSafeEqual(a,b)) return res.status(401).json({message:"Unauthorized"});
  next();
 });
-const edges={QUEUED:["SCREENING"],SCREENING:["PARSING","POSSIBLE_DUPLICATE"],PARSING:["POLICY_CHECK","NEEDS_CORRECTION","POSSIBLE_DUPLICATE"],POLICY_CHECK:["ANOMALY_CHECK","REJECTED"],ANOMALY_CHECK:["FINANCIAL_CHECK","NEEDS_REVIEW"],NEEDS_REVIEW:["FINANCIAL_CHECK","REJECTED"],POSSIBLE_DUPLICATE:["REJECTED"],FINANCIAL_CHECK:["APPROVED","REJECTED"]};
+const edges={QUEUED:["SCREENING"],SCREENING:["PARSING","POSSIBLE_DUPLICATE"],PARSING:["POLICY_CHECK","NEEDS_CORRECTION","POSSIBLE_DUPLICATE"],POLICY_CHECK:["ANOMALY_CHECK","REJECTED"],ANOMALY_CHECK:["FINANCIAL_CHECK","NEEDS_REVIEW"],NEEDS_REVIEW:["FINANCIAL_CHECK","REJECTED"],POSSIBLE_DUPLICATE:["REJECTED","QUEUED"],FINANCIAL_CHECK:["APPROVED","REJECTED"]};
 const stages=new Set(["fraud","extraction","policy","anomaly","audit","financial","decision","summary"]);
 router.get("/claims/:id/context",async(req,res)=>{
  const c=await Claim.findOne({claimId:req.params.id}).lean();
  if(!c) return res.status(404).json({message:"Claim not found"});
- return res.json({claimId:c.claimId,status:c.status,revision:c.revision||0,employeeId:c.employeeId,employeeRole:"employee",category:c.category,claimedAmountMinor:c.amountMinor,currency:c.currency,businessPurpose:c.description,expenseDate:c.expenseDate,receipt:{objectKey:c.receiptKey},stageResults:c.stageResults||{},managerDecision:c.managerDecision});
+ return res.json({claimId:c.claimId,status:c.status,revision:c.revision||0,employeeId:c.employeeId,employeeRole:"employee",category:c.category,claimedAmountMinor:c.amountMinor,currency:c.currency,businessPurpose:c.description,expenseDate:c.expenseDate,receipt:{objectKey:c.receiptKey},stageResults:c.stageResults||{},managerDecision:c.managerDecision,duplicateClearance:c.duplicateClearance});
 });
 router.get("/receipts/:key",async(req,res)=>{
  const receipt=await getReceipt(req.params.key);
@@ -36,6 +37,23 @@ router.post("/claims/:id/reserve-fingerprint",async(req,res)=>{
  }catch(e){
   if(e.code!==11000) throw e;
   const prior=await Claim.findOne({exactHash:sha256}).select("claimId").lean();
+  return res.json({reserved:false,matchedClaimId:prior?.claimId||null});
+ }
+});
+router.post("/claims/:id/reserve-semantic",async(req,res)=>{
+ const c=await Claim.findOne({claimId:req.params.id,revision:req.body.revision,status:"PARSING"}).lean();
+ const data=c?.stageResults?.extraction?.data;
+ if(!data)return res.status(409).json({message:"Validated extraction required"});
+ const merchant=normalizeMerchant(data.merchant);
+ if(!merchant)return res.status(400).json({message:"Merchant identity unavailable"});
+ const key=createHash("sha256").update(JSON.stringify([merchant,data.transactionDate,data.currency,data.totalMinor])).digest("hex");
+ try{
+  const reserved=await Claim.findOneAndUpdate({claimId:c.claimId,status:"PARSING",revision:c.revision},{$set:{semanticKey:key}},{new:true});
+  if(!reserved)return res.status(409).json({message:"Claim changed"});
+  return res.json({reserved:true});
+ }catch(e){
+  if(e.code!==11000)throw e;
+  const prior=await Claim.findOne({semanticKey:key}).select("claimId").lean();
   return res.json({reserved:false,matchedClaimId:prior?.claimId||null});
  }
 });

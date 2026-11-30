@@ -41,7 +41,10 @@ export function createProcessClaimProcessor({claimState,storage,fraudEngine,rece
    if(data.currency!==c.currency||data.totalMinor!==c.claimedAmountMinor||data.transactionDate.slice(0,10)!==String(c.expenseDate).slice(0,10)){
     await move("NEEDS_CORRECTION","Receipt amount, currency or date differs from claim");return done();
    }
-   const verification=await fraudEngine.verify({claimId,screen:stages.fraud.screen,extraction:data,lookup:claimState});
+   let verification=await fraudEngine.verify({claimId,screen:stages.fraud.screen,extraction:data,lookup:claimState});
+   const semantic=await claimState.reserveSemantic(claimId,revision);
+   if(!semantic.reserved&&verification.verdict==="NOT_DUPLICATE")verification={verdict:"NEEDS_REVIEW",matchedClaimId:semantic.matchedClaimId,reason:"Matching normalized receipt details"};
+   if(verification.verdict==="NEEDS_REVIEW"&&c.duplicateClearance?.revision===revision&&c.duplicateClearance?.matchedClaimId===verification.matchedClaimId)verification={...verification,verdict:"NOT_DUPLICATE",review:c.duplicateClearance};
    await save("fraud",{screen:stages.fraud.screen,verification});
    if(verification.verdict!=="NOT_DUPLICATE"){await move("POSSIBLE_DUPLICATE",verification.verdict);return done();}
    await move("POLICY_CHECK");

@@ -15,7 +15,7 @@ export function createCommitManagerApprovalProcessor({claimState,ledger}){
   if(state!=="FINANCIAL_CHECK")throw new Error("Cannot approve duplicate");
   const financial=await ledger.commitClaim({claimId,employeeId:c.employeeId,amountMinor:c.claimedAmountMinor,currency:c.currency,category:c.category,period:String(c.expenseDate).slice(0,7),idempotencyKey:"claim:"+claimId+":commit",policyVersion:{policyId:s.policy.policyId,version:s.policy.policyVersion}});
   await claimState.saveStageResult(claimId,"financial",financial);
-  const decision=resolveDeterministicDecision({managerApproval:{action,managerId,reason},financial,policy:s.policy});
+  const decision=resolveDeterministicDecision({managerApproval:{action,managerId,reason},financial,policy:s.policy,extraction:s.extraction,verification:s.fraud.verification,anomaly:s.anomaly});
   await claimState.saveStageResult(claimId,"decision",decision);
   if(!["APPROVED","REJECTED"].includes(decision.outcome))throw new Error("Unknown financial result");
   await move(decision.outcome,decision.reasonCodes.join(", "));

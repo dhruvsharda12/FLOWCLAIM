@@ -11,6 +11,7 @@ function fixture({amount=50000,extracted=50000,budget=100000,auditRate=0,duplica
  let failAfterCommit=false;
  const claimState={
   getProcessingContext:async()=>structuredClone(c),
+  reserveSemantic:async()=>({reserved:true}),
   reserveFingerprint:async()=>duplicate?{reserved:false,matchedClaimId:"other"}:{reserved:true},
   transition:async({from,to})=>{assert.equal(c.status,from);c.status=to;transitions.push(to);},
   saveStageResult:async(_id,stage,data)=>{if(failAfterCommit&&stage==="financial"){failAfterCommit=false;throw Error("state service unavailable");}c.stageResults[stage]=structuredClone(data);},

@@ -42,7 +42,7 @@ describe('Post-Extraction Duplicate Verification unit tests', () => {
     assert.equal(res.matchedClaimId, 'claim-existing-1');
   });
 
-  test('dHash candidate with all 3 fields matching yields CONFIRMED_DUPLICATE', async () => {
+  test('dHash candidate with all 3 fields matching requires review', async () => {
     const screen = {
       claimId: 'claim-new',
       sha256: 'unique-sha',
@@ -75,7 +75,7 @@ describe('Post-Extraction Duplicate Verification unit tests', () => {
       lookup,
     });
 
-    assert.equal(res.verdict, 'CONFIRMED_DUPLICATE');
+    assert.equal(res.verdict, 'NEEDS_REVIEW');
     assert.equal(res.matchedClaimId, 'claim-candidate-1');
   });
 

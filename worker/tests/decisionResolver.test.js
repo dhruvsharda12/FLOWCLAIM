@@ -115,6 +115,7 @@ describe('Deterministic Decision Resolver unit tests (§4 Decision Order)', () =
         managerId: 'mgr-007',
         reason: 'Client entertainment pre-approved',
       },
+      extraction:{ok:true,data:{}},verification:{verdict:'NOT_DUPLICATE'},policy:{outcome:'PASS',violations:[]},anomaly:{flagged:false},
       financial: { status: 'COMMITTED', ledgerEntryId: 'entry-mgr-1' },
     });
     assert.equal(res.outcome, 'APPROVED');

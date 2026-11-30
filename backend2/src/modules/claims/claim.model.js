@@ -47,6 +47,8 @@ const claimSchema = new mongoose.Schema(
     transitions: { type: [mongoose.Schema.Types.Mixed], default: [] },
     failures: { type: [mongoose.Schema.Types.Mixed], default: [] },
     revision: { type: Number, default: 0 },
+    semanticKey: { type: String, unique: true, sparse: true },
+    duplicateClearance: { type: mongoose.Schema.Types.Mixed },
     exactHash: { type: String, unique: true, sparse: true },
     managerDecision: { type: mongoose.Schema.Types.Mixed },
     ledgerTxId: { type: String, default: null },

@@ -48,6 +48,9 @@ export function resolveDeterministicDecision(params) {
       };
     }
 
+    if (managerApproval.action !== 'APPROVE' || extraction?.ok !== true || verification?.verdict !== 'NOT_DUPLICATE' || !['PASS','REVIEW_REQUIRED'].includes(policy?.outcome) || !anomaly) {
+      return {outcome:'NEEDS_REVIEW',reasonCodes:['HARD_VERIFICATION_REQUIRED'],policyVersion,decidedBy:'SYSTEM',decidedAt};
+    }
     // Manager APPROVED: outcome depends on ledger commit
     if (financial?.status === 'COMMITTED' || financial?.status === 'ALREADY_COMMITTED') {
       return {
@@ -139,6 +142,7 @@ export function resolveDeterministicDecision(params) {
   // Precedence Rule 5: Financial Ledger Commit
   if (financial) {
     if (financial.status === 'COMMITTED' || financial.status === 'ALREADY_COMMITTED') {
+      if(extraction?.ok !== true || verification?.verdict !== 'NOT_DUPLICATE' || policy?.outcome !== 'PASS' || !anomaly) return {outcome:'NEEDS_REVIEW',reasonCodes:['HARD_VERIFICATION_REQUIRED'],policyVersion,decidedBy:'SYSTEM',decidedAt};
       return {
         outcome: 'APPROVED',
         reasonCodes: ['AUTOMATED_POLICY_PASSED_COMMITTED'],

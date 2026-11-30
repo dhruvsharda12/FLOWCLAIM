@@ -92,11 +92,11 @@ export function createVerifyFunction() {
           totalMatch,
         });
 
-        // 3 matches => CONFIRMED_DUPLICATE
+        // Matching fields plus perceptual similarity is a suspicion; separate legitimate receipts may match.
         if (matchCount === 3) {
-          finalVerdict = 'CONFIRMED_DUPLICATE';
+          finalVerdict = 'NEEDS_REVIEW';
           matchedClaimId = candidate.claimId;
-          break; // Definitive match found
+          break; // Strong candidate found
         }
 
         // 2 matches => NEEDS_REVIEW

@@ -40,7 +40,8 @@ export async function correctClaim(req,res){
  const existing=await Claim.findOne({claimId:req.params.id,employeeId:req.user.employeeId,status:"NEEDS_CORRECTION",ledgerTxId:null}).lean();
  if(!existing)return res.status(409).json({message:"Claim not eligible for correction"});
  const update={$set:{...p.data,amountMinor:Math.round(p.data.amount*100),status:"DRAFT",stageResults:{},policyViolations:[]},$inc:{revision:1},$push:{transitions:{from:"NEEDS_CORRECTION",to:"DRAFT",actor:req.user.employeeId,timestamp:new Date(),reason:"Employee corrected claim"}}};
- if(existing.receiptKey!==p.data.receiptKey)update.$unset={exactHash:1};
+ update.$unset={semanticKey:1,duplicateClearance:1};
+ if(existing.receiptKey!==p.data.receiptKey)update.$unset.exactHash=1;
  const claim=await Claim.findOneAndUpdate({claimId:existing.claimId,status:"NEEDS_CORRECTION",employeeId:req.user.employeeId},update,{new:true,runValidators:true});
  if(!claim)return res.status(409).json({message:"Claim changed"});
  return res.json({success:true,claim});

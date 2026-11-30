@@ -4,7 +4,7 @@ import Claim from "../claims/claim.model.js";
 import pool from "../../config/postgresql.js";
 import auth from "../../middleware/authMiddleware.js";
 import role from "../../middleware/roleMiddleware.js";
-import {enqueueManagerApproval} from "../../integrations/bullmq/queue.js";
+import {enqueueManagerApproval,enqueueClaim} from "../../integrations/bullmq/queue.js";
 const router=Router();
 router.use(auth,role("manager"));
 async function employees(managerId){
@@ -17,9 +17,19 @@ router.get("/claims",async(req,res)=>{
  res.json({claims});
 });
 router.post("/claims/:id/decision",async(req,res)=>{
- const p=z.object({action:z.enum(["APPROVE","REJECT"]),reason:z.string().trim().min(5).max(1000)}).safeParse(req.body);
+ const p=z.object({action:z.enum(["APPROVE","REJECT","CLEAR_DUPLICATE"]),reason:z.string().trim().min(5).max(1000)}).safeParse(req.body);
  if(!p.success)return res.status(400).json({message:"Decision and reason (5–1000 characters) required"});
- const filter={claimId:req.params.id,employeeId:{$in:await employees(req.user.employeeId)},status:{$in:p.data.action==="APPROVE"?["NEEDS_REVIEW"]:["NEEDS_REVIEW","POSSIBLE_DUPLICATE"]}};
+ const assigned=await employees(req.user.employeeId);
+ if(p.data.action==="CLEAR_DUPLICATE"){
+  const c=await Claim.findOne({claimId:req.params.id,employeeId:{$in:assigned},status:"POSSIBLE_DUPLICATE","stageResults.fraud.verification.verdict":"NEEDS_REVIEW",managerDecision:{$exists:false}}).lean();
+  if(!c)return res.status(409).json({message:"Only suspected duplicates may be cleared"});
+  const clearance={actor:req.user.employeeId,reason:p.data.reason,at:new Date(),revision:(c.revision||0)+1,matchedClaimId:c.stageResults.fraud.verification.matchedClaimId};
+  const updated=await Claim.findOneAndUpdate({claimId:c.claimId,status:"POSSIBLE_DUPLICATE",revision:c.revision,managerDecision:{$exists:false}},{$set:{status:"QUEUED",stageResults:{},duplicateClearance:clearance},$inc:{revision:1},$push:{transitions:{from:"POSSIBLE_DUPLICATE",to:"QUEUED",reason:p.data.reason,actor:req.user.employeeId,timestamp:new Date()}}},{new:true});
+  if(!updated)return res.status(409).json({message:"Claim changed"});
+  try{await enqueueClaim(updated.claimId,updated.revision);}catch{return res.status(503).json({message:"Clearance saved; queue recovery will dispatch it"});}
+  return res.status(202).json({message:"Duplicate suspicion cleared; verification restarted",claim:updated});
+ }
+ const filter={claimId:req.params.id,employeeId:{$in:assigned},status:{$in:p.data.action==="APPROVE"?["NEEDS_REVIEW"]:["NEEDS_REVIEW","POSSIBLE_DUPLICATE"]}};
  const decision={...p.data,actor:req.user.employeeId,at:new Date()};
  let c=await Claim.findOneAndUpdate({...filter,managerDecision:{$exists:false}},{$set:{managerDecision:decision}},{new:true});
  if(!c)c=await Claim.findOne({...filter,"managerDecision.actor":decision.actor,"managerDecision.action":decision.action,"managerDecision.reason":decision.reason});
