@@ -1,6 +1,6 @@
 # Claim workflow
 
-Employee uploads an owned receipt and submits a claim. The worker reserves exact SHA-256 fingerprints, computes image dHash where available, extracts receipt fields with Gemini, checks claimed total, date and currency, checks possible semantic duplicates, evaluates policy rules, scores anomalous spending and selects audits using a stable keyed hash.
+An employee uploads an owned receipt and submits a claim. The worker reserves exact SHA-256 fingerprints, computes image dHash where available, extracts receipt fields with local OCR, checks claimed total, date and currency, checks possible semantic duplicates, evaluates policy rules, scores anomalous spending and selects audits using a stable keyed hash.
 
 Typical states: DRAFT → QUEUED → SCREENING → PARSING → POLICY_CHECK → ANOMALY_CHECK → FINANCIAL_CHECK → APPROVED → PAID.
 

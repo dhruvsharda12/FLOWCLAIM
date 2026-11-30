@@ -16,15 +16,42 @@ import { QUEUE_NAME, JOB_NAMES } from './queues/claimQueue.js';
 import { createClaimStateClient } from './services/claimStateClient.js';
 import { createReceiptStorageClient } from './integrations/s3Client.js';
 import { createFraudEngine, createRedisFingerprintStore } from '@flowclaim/fraud-engine';
-import { createReceiptAiAdapter } from './services/stageAdapters.js';
+import { createLocalReceiptAdapter } from './services/stageAdapters.js';
 import { createProcessClaimProcessor } from './processors/processClaim.js';
 import { createCommitManagerApprovalProcessor } from './processors/commitManagerApproval.js';
 import { createReconciliationService } from './services/reconciliationService.js';
 
 async function bootstrap() {
+  const required = {
+    DATABASE_URL: config.postgresUrl,
+    REDIS_URL: config.redisUrl,
+    INTERNAL_API_TOKEN: config.internalApiToken,
+  };
+  const missing = Object.keys(required).filter(key => !required[key].trim());
+  if (missing.length) throw new Error(`Missing worker configuration: ${missing.join(', ')}`);
+  if (config.internalApiToken.length < 32) throw new Error('INTERNAL_API_TOKEN must be at least 32 characters');
+  verifyServiceUrl('DATABASE_URL', config.postgresUrl, ['postgres:', 'postgresql:']);
+  verifyServiceUrl('REDIS_URL', config.redisUrl, ['redis:', 'rediss:']);
+  verifyServiceUrl('INTERNAL_API_URL', config.internalApiUrl, ['http:', 'https:']);
+
   console.log(`[FlowClaim Worker] Initializing on queue '${QUEUE_NAME}' (env: ${config.env})...`);
 
-  const redisConnection = new Redis(config.redisUrl, { maxRetriesPerRequest:null, enableReadyCheck:false });
+  const receiptAi = createLocalReceiptAdapter(config.ocr);
+  await receiptAi.check();
+  const claimState = createClaimStateClient();
+  await verifyDependency('Internal API (INTERNAL_API_URL / INTERNAL_API_TOKEN)', () => claimState.getActivePolicy());
+  const pool = new pg.Pool({ connectionString: config.postgresUrl, connectionTimeoutMillis: 5000 });
+  pool.on('error', error => console.error('Worker PostgreSQL pool error:', error.code || error.name));
+  const redisConnection = new Redis(config.redisUrl, { lazyConnect: true, connectTimeout: 5000, maxRetriesPerRequest: null });
+  redisConnection.on('error', error => console.error('Worker Redis error:', error.code || error.name));
+  try {
+    await verifyDependency('PostgreSQL (DATABASE_URL)', () => pool.query('SELECT 1 FROM ledger_entries LIMIT 0'));
+    await verifyDependency('Redis (REDIS_URL)', () => redisConnection.connect());
+  } catch (error) {
+    redisConnection.disconnect();
+    await pool.end();
+    throw error;
+  }
   const fingerprintStore = createRedisFingerprintStore(redisConnection);
   const fraudEngine = createFraudEngine({
     store: fingerprintStore,
@@ -34,13 +61,8 @@ async function bootstrap() {
   });
 
   // 3. Initialize ports and stage services
-  const claimState = createClaimStateClient();
   const storage = createReceiptStorageClient();
-  const receiptAi = createReceiptAiAdapter({ apiKey: config.gemini.apiKey, config: { model: config.gemini.model } });
-  if (!process.env.DATABASE_URL || !process.env.INTERNAL_API_TOKEN || !config.gemini.apiKey || !process.env.GEMINI_MODEL) throw new Error('DATABASE_URL, INTERNAL_API_TOKEN, GEMINI_API_KEY and GEMINI_MODEL are required');
-  const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
   const ledger = createLedger({ pool });
-  await pool.query('SELECT 1 FROM ledger_entries LIMIT 0');
   const anomalyEngine = createAnomalyEngine({ config: { k: 5, threshold: 2.5 } });
 
   const processClaimProcessor = createProcessClaimProcessor({
@@ -126,10 +148,26 @@ async function bootstrap() {
   return worker;
 }
 
+function verifyServiceUrl(key, value, protocols) {
+  const url = URL.parse(value);
+  if (!url?.hostname || !protocols.includes(url.protocol)) {
+    throw new Error(`Invalid worker configuration: ${key}`);
+  }
+}
+
+async function verifyDependency(label, connect) {
+  try {
+    await connect();
+  } catch (error) {
+    const code = error.httpStatus || error.code || error.cause?.code || error.errors?.[0]?.code || error.name;
+    throw new Error(`${label} startup check failed (${code})`);
+  }
+}
+
 // Auto-start when executed directly
 if (process.argv[1] && process.argv[1].endsWith('worker.js')) {
   bootstrap().catch((err) => {
-    console.error('[FlowClaim Worker] Fatal error on startup:', err);
+    console.error('[FlowClaim Worker] Fatal error on startup:', err.message);
     process.exit(1);
   });
 }

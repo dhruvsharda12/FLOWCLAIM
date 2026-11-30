@@ -49,6 +49,7 @@ export function createVerifyFunction() {
     // Rule 2: Perceptual dHash candidates comparison with field matching
     let finalVerdict = 'NOT_DUPLICATE';
     let matchedClaimId = null;
+    let strongestMatch = -1;
 
     if (screen.candidates && screen.candidates.length > 0 && lookup) {
       const currentNormMerchant = normalizeMerchant(extraction.merchant);
@@ -57,12 +58,12 @@ export function createVerifyFunction() {
       for (const candidate of screen.candidates) {
         if (!candidate.claimId || candidate.claimId === claimId) continue;
 
-        let candidateExt = null;
-        candidateExt = await lookup.getExtraction(candidate.claimId);
+        const candidateExt = await lookup.getExtraction(candidate.claimId);
         if (!candidateExt) {
-          if (finalVerdict !== 'CONFIRMED_DUPLICATE') {
+          if (strongestMatch < 0) {
             finalVerdict = 'NEEDS_REVIEW';
             matchedClaimId = candidate.claimId;
+            strongestMatch = 0;
           }
           continue;
         }
@@ -100,9 +101,10 @@ export function createVerifyFunction() {
         }
 
         // 2 matches => NEEDS_REVIEW
-        if (matchCount === 2 && finalVerdict !== 'CONFIRMED_DUPLICATE') {
+        if (matchCount === 2 && matchCount > strongestMatch) {
           finalVerdict = 'NEEDS_REVIEW';
           matchedClaimId = candidate.claimId;
+          strongestMatch = matchCount;
         }
       }
     }

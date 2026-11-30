@@ -1,5 +1,13 @@
 import { createHash, createHmac } from "node:crypto";
 import { resolveDeterministicDecision } from "../services/decision/decisionResolver.js";
+
+function requiresMissingReceiptFact(condition, missingFacts) {
+ if(condition.all) return condition.all.some(child=>requiresMissingReceiptFact(child,missingFacts));
+ if(condition.any) return condition.any.some(child=>requiresMissingReceiptFact(child,missingFacts));
+ if(condition.not) return requiresMissingReceiptFact(condition.not,missingFacts);
+ return missingFacts.includes(condition.field);
+}
+
 export function createProcessClaimProcessor({claimState,storage,fraudEngine,receiptAi,policyEngine,anomalyEngine,ledger,auditSecret=process.env.INTERNAL_API_TOKEN,auditRate=Number(process.env.AUDIT_RATE||5)}) {
  return async function processClaimJob(job) {
   if(!policyEngine?.evaluatePolicy||!policyEngine?.validatePolicy||!anomalyEngine?.score||!ledger?.commitClaim||!auditSecret||!Number.isFinite(auditRate)||auditRate<0||auditRate>100) throw new Error("Required verification dependencies or audit configuration missing");
@@ -41,11 +49,15 @@ export function createProcessClaimProcessor({claimState,storage,fraudEngine,rece
    if(data.currency!==c.currency||data.totalMinor!==c.claimedAmountMinor||data.transactionDate.slice(0,10)!==String(c.expenseDate).slice(0,10)){
     await move("NEEDS_CORRECTION","Receipt amount, currency or date differs from claim");return done();
    }
-   let verification=await fraudEngine.verify({claimId,screen:stages.fraud.screen,extraction:data,lookup:claimState});
+   const screen=stages.fraud.screen;
+   const clearance=c.duplicateClearance?.revision===revision?c.duplicateClearance:null;
+   const clearedIds=new Set(clearance?.matchedClaimIds||[clearance?.matchedClaimId].filter(Boolean));
+   const candidates=(screen.candidates||[]).filter(candidate=>!clearedIds.has(candidate.claimId));
+   let verification=await fraudEngine.verify({claimId,screen:{...screen,candidates},extraction:data,lookup:claimState});
    const semantic=await claimState.reserveSemantic(claimId,revision);
-   if(!semantic.reserved&&verification.verdict==="NOT_DUPLICATE")verification={verdict:"NEEDS_REVIEW",matchedClaimId:semantic.matchedClaimId,reason:"Matching normalized receipt details"};
-   if(verification.verdict==="NEEDS_REVIEW"&&c.duplicateClearance?.revision===revision&&c.duplicateClearance?.matchedClaimId===verification.matchedClaimId)verification={...verification,verdict:"NOT_DUPLICATE",review:c.duplicateClearance};
-   await save("fraud",{screen:stages.fraud.screen,verification});
+   if(!semantic.reserved&&!clearedIds.has(semantic.matchedClaimId)&&verification.verdict==="NOT_DUPLICATE")verification={verdict:"NEEDS_REVIEW",matchedClaimId:semantic.matchedClaimId,reason:"Matching normalized receipt details"};
+   if(clearance)verification={...verification,review:clearance};
+   await save("fraud",{screen,verification});
    if(verification.verdict!=="NOT_DUPLICATE"){await move("POSSIBLE_DUPLICATE",verification.verdict);return done();}
    await move("POLICY_CHECK");
   }
@@ -53,6 +65,10 @@ export function createProcessClaimProcessor({claimState,storage,fraudEngine,rece
    const policy=await claimState.getActivePolicy();
    const valid=policyEngine.validatePolicy(policy);
    if(!valid.ok) throw new Error("Invalid active policy");
+   const missingFacts=stages.extraction.data.missingFacts||[];
+   if(policy.rules.some(rule=>requiresMissingReceiptFact(rule.condition,missingFacts))){
+    await move("NEEDS_CORRECTION","Receipt OCR could not verify every field required by policy");return done();
+   }
    const result=policyEngine.evaluatePolicy({policy,facts:{claim:{category:c.category,claimedAmountMinor:c.claimedAmountMinor,employeeRole:c.employeeRole,businessPurpose:c.businessPurpose},receipt:stages.extraction.data,now:new Date().toISOString()}});
    await save("policy",result);
    if(result.outcome==="BLOCKED"){await move("REJECTED",result.violations.map(v=>v.code).join(", "));return done();}

@@ -2,7 +2,7 @@ import redis from "../config/redis.js";
 
 /**
  * Creates a rate limiting middleware backed by Redis.
- * Falls open safely if Redis is unreachable.
+ * Rejects the request if Redis is unreachable.
  *
  * @param {Object} options
  * @param {number} options.windowMs - Time window in milliseconds (default: 15 min)
@@ -20,11 +20,7 @@ export const createRateLimiter = ({
 
   return async (req, res, next) => {
     try {
-      const ip =
-        req.ip ||
-        req.headers["x-forwarded-for"]?.split(",")[0]?.trim() ||
-        req.socket.remoteAddress ||
-        "unknown";
+      const ip = req.ip || req.socket.remoteAddress || "unknown";
 
       const key = `${keyPrefix}:${ip}`;
 
@@ -36,6 +32,7 @@ export const createRateLimiter = ({
       res.setHeader("X-RateLimit-Reset", ttl > 0 ? ttl : windowSeconds);
 
       if (current > max) {
+        res.setHeader("Retry-After", ttl > 0 ? ttl : windowSeconds);
         return res.status(429).json({
           success: false,
           message

@@ -6,6 +6,9 @@ dotenv.config();
 
 const envSchema = z.object({
     PORT: z.coerce.number().default(5000),
+    BIND_HOST: z.string().min(1).optional(),
+    MAIL_ENABLED: z.enum(["true", "false"]).default("true"),
+    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(1).default(0),
 
     MONGO_URI: z.string().min(1, "MONGO_URI is required"),
     DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),

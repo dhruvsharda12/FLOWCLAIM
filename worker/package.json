@@ -6,6 +6,7 @@
   "main": "src/worker.js",
   "scripts": {
     "start": "node src/worker.js",
+    "evaluate:ocr": "node ocr/evaluate.js",
     "test": "node --test"
   },
   "dependencies": {

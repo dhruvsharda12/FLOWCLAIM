@@ -23,7 +23,11 @@ router.post("/claims/:id/decision",async(req,res)=>{
  if(p.data.action==="CLEAR_DUPLICATE"){
   const c=await Claim.findOne({claimId:req.params.id,employeeId:{$in:assigned},status:"POSSIBLE_DUPLICATE","stageResults.fraud.verification.verdict":"NEEDS_REVIEW",managerDecision:{$exists:false}}).lean();
   if(!c)return res.status(409).json({message:"Only suspected duplicates may be cleared"});
-  const clearance={actor:req.user.employeeId,reason:p.data.reason,at:new Date(),revision:(c.revision||0)+1,matchedClaimId:c.stageResults.fraud.verification.matchedClaimId};
+  const matchedClaimId=c.stageResults.fraud.verification.matchedClaimId;
+  if(!matchedClaimId)return res.status(409).json({message:"No matching claim is available to clear"});
+  const prior=c.duplicateClearance?.revision===(c.revision||0)?c.duplicateClearance:null;
+  const matchedClaimIds=[...new Set([...(prior?.matchedClaimIds||[prior?.matchedClaimId].filter(Boolean)),matchedClaimId])];
+  const clearance={actor:req.user.employeeId,reason:p.data.reason,at:new Date(),revision:(c.revision||0)+1,matchedClaimId,matchedClaimIds};
   const updated=await Claim.findOneAndUpdate({claimId:c.claimId,status:"POSSIBLE_DUPLICATE",revision:c.revision,managerDecision:{$exists:false}},{$set:{status:"QUEUED",stageResults:{},duplicateClearance:clearance},$inc:{revision:1},$push:{transitions:{from:"POSSIBLE_DUPLICATE",to:"QUEUED",reason:p.data.reason,actor:req.user.employeeId,timestamp:new Date()}}},{new:true});
   if(!updated)return res.status(409).json({message:"Claim changed"});
   try{await enqueueClaim(updated.claimId,updated.revision);}catch{return res.status(503).json({message:"Clearance saved; queue recovery will dispatch it"});}

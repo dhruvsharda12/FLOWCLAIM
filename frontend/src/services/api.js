@@ -92,6 +92,10 @@ export async function apiRequest(endpoint, options = {}) {
     const err = new Error(errorMsg);
     err.status = res.status;
     err.data = data;
+    if (res.status === 429) {
+      const retry = Number(res.headers.get('Retry-After') || res.headers.get('X-RateLimit-Reset'));
+      if (Number.isFinite(retry) && retry > 0) err.retryAfter = retry;
+    }
     throw err;
   }
 

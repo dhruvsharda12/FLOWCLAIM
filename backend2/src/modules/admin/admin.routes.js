@@ -42,9 +42,15 @@ router.patch("/users/:id",async(req,res)=>{
 });
 router.get("/stats/processing",async(req,res)=>{
  const counts=await Claim.aggregate([{$group:{_id:"$status",count:{$sum:1}}}]);
- const queue=await getClaimQueue().getJobCounts("waiting","active","delayed","failed","completed");
+ const claimQueue=getClaimQueue();
+ const budgetPeriod=new Date().toISOString().slice(0,7);
+ const [queue,workers,budgets]=await Promise.all([
+  claimQueue.getJobCounts("waiting","active","delayed","failed","completed"),
+  claimQueue.getWorkersCount().catch(()=>null),
+  pool.query("SELECT count(*)::int AS count FROM budgets WHERE period=$1",[budgetPeriod])
+ ]);
  const failures=await Claim.find({"failures.0":{$exists:true}}).select("claimId status failures").sort({updatedAt:-1}).limit(20).lean();
- res.json({queue,claimsByStatus:Object.fromEntries(counts.map(c=>[c._id,c.count])),failures});
+ res.json({queue,workers,budgetPeriod,budgetCount:budgets.rows[0].count,claimsByStatus:Object.fromEntries(counts.map(c=>[c._id,c.count])),failures});
 });
 router.post("/claims/:id/retry",async(req,res)=>{
  const c=await Claim.findOne({claimId:req.params.id,status:{$in:["QUEUED","SCREENING","PARSING","POLICY_CHECK","ANOMALY_CHECK","FINANCIAL_CHECK","NEEDS_REVIEW","POSSIBLE_DUPLICATE"]}}).lean();

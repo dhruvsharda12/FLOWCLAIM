@@ -14,7 +14,7 @@ router.use((req,res,next)=>{
  if(a.length!==b.length||!timingSafeEqual(a,b)) return res.status(401).json({message:"Unauthorized"});
  next();
 });
-const edges={QUEUED:["SCREENING"],SCREENING:["PARSING","POSSIBLE_DUPLICATE"],PARSING:["POLICY_CHECK","NEEDS_CORRECTION","POSSIBLE_DUPLICATE"],POLICY_CHECK:["ANOMALY_CHECK","REJECTED"],ANOMALY_CHECK:["FINANCIAL_CHECK","NEEDS_REVIEW"],NEEDS_REVIEW:["FINANCIAL_CHECK","REJECTED"],POSSIBLE_DUPLICATE:["REJECTED","QUEUED"],FINANCIAL_CHECK:["APPROVED","REJECTED"]};
+const edges={QUEUED:["SCREENING"],SCREENING:["PARSING","POSSIBLE_DUPLICATE"],PARSING:["POLICY_CHECK","NEEDS_CORRECTION","POSSIBLE_DUPLICATE"],POLICY_CHECK:["ANOMALY_CHECK","REJECTED","NEEDS_CORRECTION"],ANOMALY_CHECK:["FINANCIAL_CHECK","NEEDS_REVIEW"],NEEDS_REVIEW:["FINANCIAL_CHECK","REJECTED"],POSSIBLE_DUPLICATE:["REJECTED","QUEUED"],FINANCIAL_CHECK:["APPROVED","REJECTED"]};
 const stages=new Set(["fraud","extraction","policy","anomaly","audit","financial","decision","summary"]);
 router.get("/claims/:id/context",async(req,res)=>{
  const c=await Claim.findOne({claimId:req.params.id}).lean();

@@ -5,6 +5,7 @@ import router from "./routes/index.js";
 import internalRouter from "./routes/internal.routes.js";
 const app=express();
 app.disable("x-powered-by");
+app.set("trust proxy",env.TRUST_PROXY_HOPS);
 app.use(cors({origin:env.FRONTEND_URL}));
 app.use(express.json({limit:"1mb"}));
 app.use("/api",router);

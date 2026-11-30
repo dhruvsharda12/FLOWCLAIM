@@ -6,6 +6,8 @@ node_modules/
 .env
 .env.*
 !.env.example
+infrastructure/docker/site.env
+/.flowclaim-local/
 
 # Build files
 dist/

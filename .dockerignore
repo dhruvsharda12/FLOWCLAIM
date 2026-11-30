@@ -1,0 +1,9 @@
+.git
+.flowclaim-local
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+**/site.env
+**/__pycache__
+**/*.log

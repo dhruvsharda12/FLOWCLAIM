@@ -3,6 +3,14 @@ import Claim from "./claim.model.js";
 import { createClaimSchema } from "./claim.validator.js";
 import { findOwnedReceipt } from "../../integrations/s3/storage.js";
 import { enqueueClaim } from "../../integrations/bullmq/queue.js";
+import pool from "../../config/postgresql.js";
+
+const budgetRejection = {
+  status: "REJECTED",
+  ledgerTxId: null,
+  managerDecision: { $exists: false },
+  "stageResults.financial.status": { $in: ["NO_BUDGET", "INSUFFICIENT_BUDGET"] },
+};
 
 export async function createClaim(req,res) {
   if(req.user.role !== "employee") return res.status(403).json({message:"Employee role required"});
@@ -26,6 +34,26 @@ export async function submitClaim(req,res) {
   const filter={claimId:req.params.id,employeeId:req.user.employeeId};
   let claim=await Claim.findOneAndUpdate({...filter,status:"DRAFT"},{$set:{status:"QUEUED"},$push:{transitions:{from:"DRAFT",to:"QUEUED",actor:req.user.employeeId,timestamp:new Date()}}},{new:true});
   if(!claim) claim=await Claim.findOne({...filter,status:"QUEUED"});
+  if(!claim) {
+    const rejected=await Claim.findOne({...filter,...budgetRejection}).lean();
+    if(rejected) {
+      const period=rejected.expenseDate.toISOString().slice(0,7);
+      const {rows}=await pool.query(`SELECT limit_minor-spent_minor AS remaining FROM budgets
+        WHERE employee_id=$1 AND period=$2`,[rejected.employeeId,period]);
+      if(!rows.length||Number(rows[0].remaining)<rejected.amountMinor) {
+        return res.status(409).json({message:`A sufficient budget for expense month ${period} is required before retrying.`});
+      }
+      const revision=rejected.revision||0;
+      const clearance=rejected.duplicateClearance;
+      claim=await Claim.findOneAndUpdate({...filter,...budgetRejection,
+        revision:rejected.revision===undefined?{$exists:false}:revision},{
+        $set:{status:"QUEUED",stageResults:{},...(clearance?.revision===revision?{duplicateClearance:{...clearance,revision:revision+1}}:{})},
+        $inc:{revision:1},
+        $push:{transitions:{from:"REJECTED",to:"QUEUED",actor:req.user.employeeId,timestamp:new Date(),reason:"Employee retried after budget allocation"}},
+      },{returnDocument:"after"});
+      if(!claim) claim=await Claim.findOne({...filter,status:"QUEUED"});
+    }
+  }
   if(!claim) return res.status(409).json({message:"Claim does not exist or cannot be submitted"});
   try { await enqueueClaim(claim.claimId,claim.revision||0); }
   catch { return res.status(503).json({message:"Claim saved; queue unavailable. Retry submission.",claimId:claim.claimId}); }

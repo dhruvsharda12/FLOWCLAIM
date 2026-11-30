@@ -1,8 +1,16 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {randomUUID} from "node:crypto";
+import {randomInt,randomUUID} from "node:crypto";
+import {spawn} from "node:child_process";
+import {once} from "node:events";
+import {createRequire} from "node:module";
+import {setTimeout as delay} from "node:timers/promises";
+import {fileURLToPath} from "node:url";
 test("authenticated submission and real PostgreSQL commitment", {skip:process.env.RUN_INTEGRATION!=="1",timeout:120000},async()=>{
- if(!new URL(process.env.DATABASE_URL).pathname.endsWith("_test")||!new URL(process.env.MONGO_URI).pathname.endsWith("_test"))throw new Error("Integration tests require disposable _test databases");
+ const targets=["DATABASE_URL","MONGO_URI","REDIS_URL"].map(key=>new URL(process.env[key]));
+ if(targets.some(target=>!["127.0.0.1","localhost","[::1]"].includes(target.hostname))||
+    targets.slice(0,2).some(target=>!target.pathname.endsWith("_test")))throw new Error("Integration tests require loopback services and disposable _test databases");
+ const realWorker=process.env.RUN_OCR_INTEGRATION==="1";
  const {default:app}=await import("../../src/app.js");
  const {default:pool}=await import("../../src/config/postgresql.js");
  const {default:redis}=await import("../../src/config/redis.js");
@@ -18,36 +26,104 @@ test("authenticated submission and real PostgreSQL commitment", {skip:process.en
  const {createProcessClaimProcessor}=await import("../../../worker/src/processors/processClaim.js");
  const policyEngine=await import("../../../packages/policy-engine/src/index.js");
  const {createAnomalyEngine}=await import("../../../packages/anomaly-engine/src/index.js");
- let server;
+ let server,worker,workerExit;
  try{
   await connectMongoDB();await Claim.init();await initializeReceiptStorage();await migrate();if(redis.status==="wait")await redis.connect();await redis.ping();
   server=await new Promise(resolve=>{const s=app.listen(0,"127.0.0.1",()=>resolve(s));});
   const base="http://127.0.0.1:"+server.address().port;
+  if(realWorker){
+   worker=spawn(process.execPath,["src/worker.js"],{
+    cwd:fileURLToPath(new URL("../../../worker/",import.meta.url)),
+    env:{...process.env,INTERNAL_API_URL:base+"/internal",AUDIT_RATE:"0",WORKER_CONCURRENCY:"1"},
+    stdio:"inherit",windowsHide:true
+   });
+   workerExit=once(worker,"exit");
+  }
   let token;
   const req=(path,method="GET",body,auth=true)=>fetch(base+path,{method,headers:{...(body&&!(body instanceof FormData)?{"Content-Type":"application/json"}:{}),...(auth&&token?{Authorization:"Bearer "+token}:{})},body:body instanceof FormData?body:body?JSON.stringify(body):undefined});
-  const employeeId="TEST-"+randomUUID().slice(0,8),email=employeeId+"@example.com",password="StrongTest123!";
+  const suffix=randomUUID().slice(0,8),employeeId="TEST-"+suffix,email=employeeId+"@example.com",password="StrongTest123!";
   assert.equal((await req("/internal/policies/active")).status,401);
   const registered=await req("/api/auth/register","POST",{name:"Test Employee",email,password,employeeId});
   assert.equal(registered.status,201);
   assert.equal((await req("/api/auth/login","POST",{email,password})).status,403);
-  await pool.query("UPDATE users SET is_active=true WHERE employee_id=$1",[employeeId]);
+  const employee=(await registered.json()).user;
+  const financeId="FIN-"+suffix,financeEmail=financeId+"@example.com",adminEmail="admin-"+suffix+"@example.com";
+  const finance=await req("/api/auth/register","POST",{name:"Test Finance",email:financeEmail,password,employeeId:financeId});
+  assert.equal(finance.status,201);
+  const financeUser=(await finance.json()).user;
+  await pool.query(`INSERT INTO users(full_name,email,password_hash,employee_id,role,is_active)
+    SELECT 'Test Administrator',$1,password_hash,$2,'admin',true FROM users WHERE id=$3`,
+    [adminEmail,"ADMIN-"+suffix,employee.id]);
+  const adminLogin=await req("/api/auth/login","POST",{email:adminEmail,password});
+  assert.equal(adminLogin.status,200);
+  token=(await adminLogin.json()).token;
+  assert.equal((await req("/api/admin/users")).status,200);
+  assert.equal((await req("/api/admin/users/"+employee.id,"PATCH",{active:true})).status,200);
+  assert.equal((await req("/api/admin/users/"+financeUser.id,"PATCH",{active:true,role:"finance_manager"})).status,200);
+  const financeLogin=await req("/api/auth/login","POST",{email:financeEmail,password});
+  assert.equal(financeLogin.status,200);
+  const financeToken=(await financeLogin.json()).token;
   const login=await req("/api/auth/login","POST",{email,password});assert.equal(login.status,200);token=(await login.json()).token;
+  const employeeToken=token;
   assert.equal((await req("/api/admin/users")).status,403);
-  const form=new FormData();form.append("file",new Blob([Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jPioAAAAASUVORK5CYII=","base64")],{type:"image/png"}),"test.png");
+  const date=new Date().toISOString().slice(0,10),ledger=createLedger({pool});
+  const amountMinor=realWorker?randomInt(30000,99000):50000;
+  let image=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jPioAAAAASUVORK5CYII=","base64");
+  if(realWorker){
+   const sharp=createRequire(new URL("../../../worker/package.json",import.meta.url))("sharp");
+   const lines=["Fixture Cafe "+employeeId,"Invoice Date: "+date,"Grand Total INR "+(amountMinor/100).toFixed(2)];
+   const text=lines.map((line,index)=>`<text x="45" y="${80+index*80}">${line}</text>`).join("");
+   image=await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="340"><rect width="100%" height="100%" fill="white"/><g font-family="sans-serif" font-size="44">${text}</g></svg>`)).png().toBuffer();
+  }
+  const form=new FormData();form.append("file",new Blob([image],{type:"image/png"}),"test.png");
   const upload=await req("/api/receipts/upload","POST",form);assert.equal(upload.status,201);const key=(await upload.json()).data.receiptKey;
-  const date=new Date().toISOString().slice(0,10),ledger=createLedger({pool});await ledger.upsertBudget({employeeId,period:date.slice(0,7),limitMinor:100000,actor:"TEST"});
-  const created=await req("/api/claims","POST",{category:"Food",description:"Test expense",expenseDate:date,amount:500,receiptKey:key,currency:"INR"});assert.equal(created.status,201);
+  const created=await req("/api/claims","POST",{category:"Food",description:"Test expense",expenseDate:date,amount:amountMinor/100,receiptKey:key,currency:"INR"});assert.equal(created.status,201);
   const id=(await created.json()).claim.claimId;
   const submission=await req("/api/claims/"+id+"/submit","POST");assert.equal(submission.status,202);
   assert.equal((await submission.json()).claim.status,"QUEUED");
   const state=createClaimStateClient({internalApiUrl:base+"/internal",internalApiToken:process.env.INTERNAL_API_TOKEN});
   const processClaim=createProcessClaimProcessor({claimState:state,storage:createReceiptStorageClient({internalApiUrl:base+"/internal",internalApiToken:process.env.INTERNAL_API_TOKEN}),fraudEngine:{screen:async()=>({dhash:"1234567812345678",candidates:[]}),verify:async()=>({verdict:"NOT_DUPLICATE"})},receiptAi:{extract:async()=>({ok:true,data:{merchant:"Fixture merchant",transactionDate:date,currency:"INR",totalMinor:50000}}),summarize:async()=>({text:"Test evidence"})},policyEngine,anomalyEngine:createAnomalyEngine({config:{k:5}}),ledger,auditRate:0,auditSecret:"test-only"});
-  assert.equal((await processClaim({data:{claimId:id,revision:0}})).status,"APPROVED");
-  const result=await pool.query("SELECT amount_minor FROM ledger_entries WHERE claim_id=$1",[id]);assert.equal(Number(result.rows[0].amount_minor),50000);
-  const balance=await pool.query("SELECT spent_minor FROM budgets WHERE employee_id=$1",[employeeId]);assert.equal(Number(balance.rows[0].spent_minor),50000);
+  async function expectClaim(claimId,status,revision=0){
+   if(!realWorker){assert.equal((await processClaim({data:{claimId,revision}})).status,status);return;}
+   const deadline=Date.now()+40000;
+   let claim;
+   while(Date.now()<deadline){
+    if(worker.exitCode!==null||worker.signalCode!==null)throw new Error("OCR worker exited before processing the claim");
+    const response=await req("/api/claims/"+claimId);
+    assert.equal(response.status,200);
+    claim=(await response.json()).claim;
+    if(claim.status===status)return;
+    if(["APPROVED","REJECTED","NEEDS_CORRECTION","NEEDS_REVIEW","POSSIBLE_DUPLICATE"].includes(claim.status))break;
+    await delay(250);
+   }
+   assert.equal(claim?.status,status,claim?.transitions?.at(-1)?.reason||claim?.failures?.at(-1)?.message);
+  }
+  await expectClaim(id,"REJECTED");
+  const rejected=await req("/api/claims/"+id);
+  assert.equal((await rejected.json()).claim.stageResults.financial.status,"NO_BUDGET");
+  assert.equal((await req("/api/claims/"+id+"/submit","POST")).status,409);
+  token=financeToken;
+  assert.equal((await req("/api/finance/budgets","POST",{employeeId,period:date.slice(0,7),limitMinor:100000})).status,201);
+  token=employeeToken;
+  const retry=await req("/api/claims/"+id+"/submit","POST");
+  assert.equal(retry.status,202);
+  assert.equal((await retry.json()).claim.revision,1);
+  await expectClaim(id,"APPROVED",1);
+  const result=await pool.query("SELECT amount_minor FROM ledger_entries WHERE claim_id=$1",[id]);assert.equal(Number(result.rows[0].amount_minor),amountMinor);
+  const balance=await pool.query("SELECT spent_minor FROM budgets WHERE employee_id=$1",[employeeId]);assert.equal(Number(balance.rows[0].spent_minor),amountMinor);
   const audit=await pool.query("SELECT 1 FROM audit_events WHERE claim_id=$1 AND action='CLAIM_COMMITTED'",[id]);assert.equal(audit.rowCount,1);
   await processClaim({data:{claimId:id,revision:0}});assert.equal((await pool.query("SELECT 1 FROM ledger_entries WHERE claim_id=$1",[id])).rowCount,1);
-  const duplicate=await req("/api/claims","POST",{category:"Food",description:"Duplicate",expenseDate:date,amount:500,receiptKey:key,currency:"INR"});const dup=(await duplicate.json()).claim.claimId;await req("/api/claims/"+dup+"/submit","POST");assert.equal((await processClaim({data:{claimId:dup,revision:0}})).status,"POSSIBLE_DUPLICATE");
+  const duplicate=await req("/api/claims","POST",{category:"Food",description:"Duplicate",expenseDate:date,amount:amountMinor/100,receiptKey:key,currency:"INR"});const dup=(await duplicate.json()).claim.claimId;await req("/api/claims/"+dup+"/submit","POST");await expectClaim(dup,"POSSIBLE_DUPLICATE");
   assert.equal((await pool.query("SELECT 1 FROM ledger_entries WHERE claim_id=$1",[dup])).rowCount,0);
- }finally{if(server)await new Promise(resolve=>server.close(resolve));await closeClaimQueue();redis.disconnect();await mongoose.disconnect();await pool.end();}
+  token=financeToken;
+  const paymentReference="TEST-REF-"+suffix;
+  const settlement="/api/finance/reimbursements/"+id+"/settle";
+  assert.equal((await req(settlement,"POST",{paymentReference})).status,200);
+  assert.equal((await req(settlement,"POST",{paymentReference})).status,200);
+  assert.equal((await pool.query("SELECT 1 FROM reimbursements WHERE claim_id=$1",[id])).rowCount,1);
+  token=employeeToken;
+  const paid=await req("/api/claims/"+id);
+  assert.equal(paid.status,200);
+  assert.equal((await paid.json()).claim.status,"PAID");
+ }finally{if(worker){worker.kill();await workerExit;}if(server)await new Promise(resolve=>server.close(resolve));await closeClaimQueue();redis.disconnect();await mongoose.disconnect();await pool.end();}
 });

@@ -107,6 +107,9 @@ export const forgotPassword = async (req, res) => {
       });
     }
 
+    if (env.MAIL_ENABLED === "false") {
+      return res.status(503).json({ success: false, message: "Password reset email is unavailable on this site." });
+    }
     const result = await requestPasswordReset(validation.data.email);
 
     // Generic response prevents revealing whether an email is registered.

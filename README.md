@@ -6,7 +6,9 @@ Autonomous employee expense verification, with deterministic financial authoriza
 
 ## Start locally
 
-Use Node.js 24 LTS and npm. MongoDB, PostgreSQL, Redis (BullMQ-compatible), a Gemini API key and a supported multimodal model are required. Gmail SMTP is used for password reset.
+For the production-build site with an isolated API, database stack, and OCR worker, follow [Run the packaged site](docs/setup-guide.md#run-the-packaged-site).
+
+Use Node.js 24 LTS and npm. FlowClaim uses MongoDB, PostgreSQL, and BullMQ-compatible Redis. The worker runs receipt OCR locally using Python, Tesseract with English language data, and Poppler. Gmail SMTP is used for password reset.
 
 1. Run `npm run setup` in the repository root. This refreshes dependency lockfiles where dependencies changed.
 2. Copy `backend2/.env.example` to `backend2/.env` and `worker/.env.example` to `worker/.env`. Configure both, using the same INTERNAL_API_TOKEN, DATABASE_URL and REDIS_URL. Keep secrets untracked. See [setup](docs/setup-guide.md).
@@ -17,7 +19,7 @@ Use Node.js 24 LTS and npm. MongoDB, PostgreSQL, Redis (BullMQ-compatible), a Ge
 
 ## Core workflow
 
-Private receipt upload → exact/perceptual duplicate detection → structured AI extraction → deterministic amount/date/currency verification → policy DAG → historical anomaly scoring → random audit/manager review when required → atomic PostgreSQL budget and ledger transaction → approval. Finance records external settlement separately.
+Private receipt upload → exact/perceptual duplicate detection → local OCR → deterministic amount/date/currency verification → policy DAG → historical anomaly scoring → random audit/manager review when required → atomic PostgreSQL budget and ledger transaction → approval. Finance records external settlement separately.
 
 AI never authorizes money. Duplicate suspicions are not proof of fraud. Exact duplicates cannot bypass review through a manager override. A confirmed ledger commitment is required for approval.
 

@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/useAuth.js';
+import { homeFor } from '../context/workspaces.js';
 import { Sparkles, Eye, EyeOff, Lock, Mail, ArrowRight } from 'lucide-react';
 import './Login.css';
 
@@ -16,6 +17,7 @@ export default function Login() {
 
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [showNotice, setShowNotice] = useState(true);
   const [loading, setLoading] = useState(false);
 
   const handleChange = (e) => {
@@ -30,6 +32,7 @@ export default function Login() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setShowNotice(false);
 
     if (!formData.email.trim() || !formData.password) {
       setError('Please enter your email and password.');
@@ -39,18 +42,14 @@ export default function Login() {
     try {
       setLoading(true);
       const data = await login(formData.email, formData.password);
-      const role = data?.user?.role?.toUpperCase();
-      if (role === 'ADMIN' || role === 'SYSTEM_ADMIN') {
-        navigate('/admin');
-      } else if (role === 'FINANCE_ADMIN' || role === 'FINANCE_MANAGER' || role === 'FINANCE') {
-        navigate('/finance');
-      } else if (role === 'MANAGER') {
-        navigate('/manager');
-      } else {
-        navigate('/dashboard');
-      }
+      navigate(location.state?.requestedPath || homeFor(data?.user?.role), { replace: true });
     } catch (err) {
-      setError(err.message || 'Login failed. Please check your credentials.');
+      if (err.status === 429 && err.retryAfter) {
+        const minutes = Math.ceil(err.retryAfter / 60);
+        setError(`Too many sign-in attempts. Try again in about ${minutes} minute${minutes === 1 ? '' : 's'}.`);
+      } else {
+        setError(err.message || 'Login failed. Please check your credentials.');
+      }
     } finally {
       setLoading(false);
     }
@@ -65,11 +64,11 @@ export default function Login() {
             <Sparkles size={20} className="fc-brand-sparkle" />
           </div>
           <h1>FlowClaim</h1>
-          <p>Autonomous Corporate Claim & Expense Verification</p>
+          <p>{location.state?.workspace ? `Sign in to access ${location.state.workspace}` : 'Sign in to your expense workspace'}</p>
         </div>
 
-                {location.state?.notice&&<p role="status" style={{padding:12,background:"#e7f4ec",borderRadius:8}}>{location.state.notice}</p>}
-        {error && <div className="fc-auth-error">{error}</div>}
+        {showNotice&&location.state?.notice&&<p role="status" style={{padding:12,background:"#e7f4ec",borderRadius:8}}>{location.state.notice}</p>}
+        {error && <div className="fc-auth-error" role="alert">{error}</div>}
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="fc-auth-form">
@@ -129,6 +128,11 @@ export default function Login() {
             Create an Account
           </Link>
         </div>
+        {location.state?.workspace !== 'Administration' && (
+          <div className="fc-auth-footer">
+            <Link to="/admin" className="fc-auth-link">Administrator sign-in</Link>
+          </div>
+        )}
       </div>
     </div>
   );

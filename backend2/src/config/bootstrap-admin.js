@@ -2,9 +2,9 @@ import bcrypt from "bcryptjs";
 import pool from "./postgresql.js";
 import {migrate} from "./migrate.js";
 try{
- await migrate();
  const {BOOTSTRAP_ADMIN_EMAIL:email,BOOTSTRAP_ADMIN_PASSWORD:password,BOOTSTRAP_ADMIN_NAME:name="FlowClaim Administrator"}=process.env;
  if(!email||!password||password.length<12||Buffer.byteLength(password,"utf8")>72)throw new Error("Set BOOTSTRAP_ADMIN_EMAIL and a 12–72 byte BOOTSTRAP_ADMIN_PASSWORD");
+ await migrate();
  const client=await pool.connect();
  try{
   await client.query("BEGIN");

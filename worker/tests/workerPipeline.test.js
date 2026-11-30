@@ -25,7 +25,43 @@ function fixture({amount=50000,extracted=50000,budget=100000,auditRate=0,duplica
 test("verified claim commits and approves only once",async()=>{const f=fixture();assert.equal((await f.run()).status,"APPROVED");assert.equal(f.commits.length,1);await f.run();assert.equal(f.commits.length,1);});
 test("insufficient budget never approves",async()=>{const f=fixture({budget:100});assert.equal((await f.run()).status,"REJECTED");assert.equal(f.commits.length,0);});
 test("exact duplicates cannot reach ledger",async()=>{const f=fixture({duplicate:true});assert.equal((await f.run()).status,"POSSIBLE_DUPLICATE");assert.equal(f.commits.length,0);});
+test("clearing one candidate leaves independent duplicate evidence in review",async()=>{
+ const f=fixture();
+ f.c.duplicateClearance={revision:0,matchedClaimId:"reviewed"};
+ f.deps.fraudEngine.screen=async()=>({dhash:"1234567812345678",candidates:[{claimId:"reviewed"},{claimId:"other"}]});
+ f.deps.fraudEngine.verify=async({screen})=>{
+  assert.deepEqual(screen.candidates,[{claimId:"other"}]);
+  return {verdict:"NEEDS_REVIEW",matchedClaimId:"other"};
+ };
+ assert.equal((await f.run()).status,"POSSIBLE_DUPLICATE");
+ assert.equal(f.c.stageResults.fraud.verification.matchedClaimId,"other");
+ assert.equal(f.commits.length,0);
+});
+test("a cleared visual match cannot hide a separate semantic match",async()=>{
+ const f=fixture();
+ f.c.duplicateClearance={revision:0,matchedClaimIds:["reviewed"]};
+ f.deps.claimState.reserveSemantic=async()=>({reserved:false,matchedClaimId:"semantic"});
+ assert.equal((await f.run()).status,"POSSIBLE_DUPLICATE");
+ assert.equal(f.c.stageResults.fraud.verification.matchedClaimId,"semantic");
+ assert.equal(f.commits.length,0);
+});
 test("receipt mismatch requires correction",async()=>{const f=fixture({extracted:1});assert.equal((await f.run()).status,"NEEDS_CORRECTION");assert.equal(f.commits.length,0);});
+test("a policy that needs unreadable OCR evidence cannot reach the ledger",async()=>{
+ const f=fixture();
+ const extract=f.deps.receiptAi.extract;
+ f.deps.receiptAi.extract=async()=>{
+  const result=await extract();
+  return {...result,data:{...result.data,missingFacts:["receipt.lineItemCount"]}};
+ };
+ const getPolicy=f.deps.claimState.getActivePolicy;
+ f.deps.claimState.getActivePolicy=async()=>{
+  const policy=await getPolicy();
+  policy.rules[0].condition={all:[{not:{field:"receipt.lineItemCount",op:"exists"}}]};
+  return policy;
+ };
+ assert.equal((await f.run()).status,"NEEDS_CORRECTION");
+ assert.equal(f.commits.length,0);
+});
 test("audit requires manager decision before any financial commitment",async()=>{const f=fixture({auditRate:100});assert.equal((await f.run()).status,"NEEDS_REVIEW");assert.equal(f.commits.length,0);f.c.managerDecision={action:"APPROVE",actor:"manager-1",reason:"Receipt verified"};assert.equal((await f.manager({data:{claimId:f.c.claimId,managerId:"manager-1",action:"APPROVE",reason:"Receipt verified"}})).status,"APPROVED");assert.equal(f.commits.length,1);});
 test("missing real dependencies fail closed",async()=>{const f=fixture();delete f.deps.ledger;await assert.rejects(f.run,/dependencies/);assert.equal(f.commits.length,0);});
 test("retryable extraction failure stays in parsing and never commits",async()=>{const f=fixture({extractFailure:true});await assert.rejects(f.run,/unavailable/);assert.equal(f.c.status,"PARSING");assert.equal(f.commits.length,0);});

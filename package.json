@@ -4,6 +4,9 @@
   "type": "module",
   "scripts": {
     "setup": "npm --prefix backend2 install && npm --prefix worker install && npm --prefix frontend install",
+    "site:up": "docker compose --env-file infrastructure/docker/site.env -f infrastructure/docker/site.compose.yml up --build --wait",
+    "site:stop": "docker compose --env-file infrastructure/docker/site.env -f infrastructure/docker/site.compose.yml stop",
+    "site:bootstrap-admin": "docker compose --env-file infrastructure/docker/site.env -f infrastructure/docker/site.compose.yml run --rm -e BOOTSTRAP_ADMIN_EMAIL -e BOOTSTRAP_ADMIN_PASSWORD api node src/config/bootstrap-admin.js",
     "dev:backend": "npm --prefix backend2 run dev",
     "dev:worker": "npm --prefix worker start",
     "dev:frontend": "npm --prefix frontend run dev",

@@ -1,4 +1,4 @@
-import React,{useState} from "react";
+import {useState} from "react";
 import {X,UploadCloud} from "lucide-react";
 import {apiRequest,tokenStorage} from "../../services/api";
 import "./SubmitClaimModal.css";

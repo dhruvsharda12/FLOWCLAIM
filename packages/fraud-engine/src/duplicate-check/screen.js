@@ -53,7 +53,8 @@ export function createScreenFunction(store, config = {}) {
         hammingDistance: c.hammingDistance,
         similarity: Math.max(0, Math.min(1, Number((1 - c.hammingDistance / 64).toFixed(6)))),
       }))
-      .sort((a, b) => a.hammingDistance - b.hammingDistance);
+      .sort((a, b) => a.hammingDistance - b.hammingDistance ||
+        (a.claimId < b.claimId ? -1 : Number(a.claimId > b.claimId)));
 
     const status = exactDuplicateOf || candidates.length > 0 ? 'CANDIDATE' : 'CLEAR';
 

@@ -28,6 +28,6 @@ async function start(){
  };
  let recovering=false;
  const timer=setInterval(async()=>{if(recovering)return;recovering=true;try{await recover();}catch(e){console.error("Queue recovery:",e.message);}finally{recovering=false;}},30000);timer.unref();
- app.listen(env.PORT,()=>console.log("FlowClaim API listening on "+env.PORT));
+ app.listen(env.PORT,env.BIND_HOST,()=>console.log("FlowClaim API listening on "+env.PORT));
 }
 start().catch(err=>{console.error("Startup failed:",err.message);process.exit(1);});
