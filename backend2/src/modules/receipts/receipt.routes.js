@@ -12,7 +12,7 @@ router.get("/:key",async(req,res)=>{
  if(!receipt)return res.sendStatus(404);
  let allowed=receipt.employeeId===req.user.employeeId;
  if(!allowed&&req.user.role==="manager"){
-  const q=await pool.query("SELECT 1 FROM users WHERE employee_id=$1 AND manager_id=$2 AND is_active=true",[receipt.employeeId,req.user.id]);
+  const q=await pool.query("SELECT 1 FROM users WHERE employee_id=$1 AND manager_employee_id=$2 AND is_active=true",[receipt.employeeId,req.user.employeeId]);
   const c=await Claim.exists({receiptKey:req.params.key,employeeId:receipt.employeeId,status:{$in:["NEEDS_REVIEW","POSSIBLE_DUPLICATE"]}});
   allowed=!!q.rowCount&&!!c;
  }

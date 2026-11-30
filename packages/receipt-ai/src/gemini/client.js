@@ -181,6 +181,8 @@ export class GoogleGeminiClient {
     try {
       response = await fetch(url, {
         method: 'POST',
+        signal: AbortSignal.timeout(30000),
+        redirect: 'error',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });

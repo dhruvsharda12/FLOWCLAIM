@@ -8,18 +8,18 @@ import {enqueueManagerApproval} from "../../integrations/bullmq/queue.js";
 const router=Router();
 router.use(auth,role("manager"));
 async function employees(managerId){
- const {rows}=await pool.query("SELECT employee_id FROM users WHERE manager_id=$1 AND is_active=true AND role='employee'",[managerId]);
+ const {rows}=await pool.query("SELECT employee_id FROM users WHERE manager_employee_id=$1 AND is_active=true AND role='employee'",[managerId]);
  return rows.map(r=>r.employee_id);
 }
 router.get("/claims",async(req,res)=>{
- const ids=await employees(req.user.id);
+ const ids=await employees(req.user.employeeId);
  const claims=await Claim.find({employeeId:{$in:ids},status:{$in:["NEEDS_REVIEW","POSSIBLE_DUPLICATE"]}}).sort({updatedAt:-1}).limit(200).lean();
  res.json({claims});
 });
 router.post("/claims/:id/decision",async(req,res)=>{
  const p=z.object({action:z.enum(["APPROVE","REJECT"]),reason:z.string().trim().min(5).max(1000)}).safeParse(req.body);
  if(!p.success)return res.status(400).json({message:"Decision and reason (5–1000 characters) required"});
- const filter={claimId:req.params.id,employeeId:{$in:await employees(req.user.id)},status:{$in:p.data.action==="APPROVE"?["NEEDS_REVIEW"]:["NEEDS_REVIEW","POSSIBLE_DUPLICATE"]}};
+ const filter={claimId:req.params.id,employeeId:{$in:await employees(req.user.employeeId)},status:{$in:p.data.action==="APPROVE"?["NEEDS_REVIEW"]:["NEEDS_REVIEW","POSSIBLE_DUPLICATE"]}};
  const decision={...p.data,actor:req.user.employeeId,at:new Date()};
  let c=await Claim.findOneAndUpdate({...filter,managerDecision:{$exists:false}},{$set:{managerDecision:decision}},{new:true});
  if(!c)c=await Claim.findOne({...filter,"managerDecision.actor":decision.actor,"managerDecision.action":decision.action,"managerDecision.reason":decision.reason});

@@ -1,3 +1,4 @@
+import {randomUUID} from "node:crypto";
 import { validatePolicy } from "../../../../packages/policy-engine/src/index.js";
 const rule=(ruleId,code,description,severity,condition)=>({ruleId,code,description,severity,dependsOn:[],condition});
 export const activePolicy=Object.freeze({
@@ -34,7 +35,7 @@ export async function publishPolicy(definition,actor){
   if(!validation.ok||!policy.rules.length){await client.query("ROLLBACK");return {ok:false,errors:validation.errors||[{message:"At least one rule is required"}]};}
   await client.query("UPDATE expense_policies SET is_active=false WHERE is_active=true");
   await client.query("INSERT INTO expense_policies(policy_id,version,definition,is_active) VALUES($1,$2,$3,true)",[policy.policyId,policy.version,JSON.stringify(policy)]);
-  await client.query("INSERT INTO audit_events(id,actor,action,detail) VALUES(gen_random_uuid()::text,$1,'POLICY_PUBLISHED',$2)",[actor,JSON.stringify({policyId:policy.policyId,version:policy.version})]);
+  await client.query("INSERT INTO audit_events(id,actor,action,detail) VALUES($1,$2,'POLICY_PUBLISHED',$3)",[randomUUID(),actor,JSON.stringify({policyId:policy.policyId,version:policy.version})]);
   await client.query("COMMIT");
   return {ok:true,policy};
  }catch(e){await client.query("ROLLBACK");throw e;}finally{client.release();}

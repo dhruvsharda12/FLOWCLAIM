@@ -81,7 +81,7 @@ export function validatePolicy(policy) {
 
   // Check dependency existence
   for (const rule of policy.rules) {
-    if (Array.isArray(rule.dependsOn)) {
+    if (Array.isArray(rule?.dependsOn)) {
       for (const prereqId of rule.dependsOn) {
         if (!seenRuleIds.has(prereqId)) {
           errors.push({

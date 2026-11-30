@@ -9,7 +9,7 @@ export async function migrate(){
  is_active BOOLEAN NOT NULL DEFAULT TRUE, reset_password_token VARCHAR(64),
  reset_password_expires TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW()
  );
- ALTER TABLE users ADD COLUMN IF NOT EXISTS manager_id INTEGER REFERENCES users(id);
+ ALTER TABLE users ADD COLUMN IF NOT EXISTS manager_employee_id VARCHAR(64) REFERENCES users(employee_id);
  ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
  ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_password_token VARCHAR(64);
  ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_password_expires TIMESTAMPTZ;`);

@@ -1,3 +1,4 @@
+import {randomUUID} from "node:crypto";
 import {Router} from "express";
 import {z} from "zod";
 import pool from "../../config/postgresql.js";
@@ -9,7 +10,7 @@ import {checkDatabaseHealth} from "../../controllers/healthController.js";
 import {getActivePolicy,publishPolicy} from "../policies/policy.service.js";
 const router=Router();
 router.use(auth,role("admin"));
-const columns="id, full_name AS name, email, employee_id AS \"employeeId\", department, role, is_active AS active, manager_id AS \"managerId\"";
+const columns="id, full_name AS name, email, employee_id AS \"employeeId\", department, role, is_active AS active, manager_employee_id AS \"managerId\"";
 router.get("/users",async(req,res)=>{
  const page=Math.max(1,Math.min(100000,Math.floor(Number(req.query.page)||1))),pageSize=Math.max(1,Math.min(100,Math.floor(Number(req.query.pageSize)||20)));
  const {rows}=await pool.query("SELECT "+columns+" FROM users ORDER BY id LIMIT $1 OFFSET $2",[pageSize,(page-1)*pageSize]);
@@ -17,18 +18,27 @@ router.get("/users",async(req,res)=>{
  res.json({items:rows,page,pageSize,total:Number(count.rows[0].count)});
 });
 router.patch("/users/:id",async(req,res)=>{
- const p=z.object({role:z.enum(["employee","manager","finance_manager","admin"]).optional(),active:z.boolean().optional(),managerId:z.number().int().positive().nullable().optional()}).strict().refine(v=>Object.keys(v).length>0).safeParse(req.body);
+ const p=z.object({role:z.enum(["employee","manager","finance_manager","admin"]).optional(),active:z.boolean().optional(),managerId:z.string().trim().min(1).max(64).nullable().optional()}).strict().refine(v=>Object.keys(v).length>0).safeParse(req.body);
  if(!p.success)return res.status(400).json({message:"Invalid user update"});
  if(String(req.user.id)===req.params.id)return res.status(409).json({message:"Cannot edit your own account"});
  if(p.data.managerId!==undefined&&p.data.managerId!==null){
-  const m=await pool.query("SELECT 1 FROM users WHERE id=$1 AND role='manager' AND is_active=true",[p.data.managerId]);
-  if(!m.rowCount||String(p.data.managerId)===req.params.id)return res.status(400).json({message:"Select a different active manager"});
+  const m=await pool.query("SELECT 1 FROM users WHERE employee_id=$1 AND role='manager' AND is_active=true",[p.data.managerId]);
+  if(!m.rowCount||p.data.managerId===req.user.employeeId)return res.status(400).json({message:"Select a different active manager"});
  }
- const mapping={role:"role",active:"is_active",managerId:"manager_id"};
+ const target=await pool.query("SELECT employee_id FROM users WHERE id=$1",[req.params.id]);
+ if(!target.rowCount)return res.status(404).json({message:"User not found"});
+ if(p.data.managerId===target.rows[0].employee_id)return res.status(400).json({message:"A user cannot manage their own claims"});
+ const mapping={role:"role",active:"is_active",managerId:"manager_employee_id"};
  const entries=Object.entries(p.data);
- const {rows}=await pool.query("UPDATE users SET "+entries.map(([k],i)=>mapping[k]+"=$"+(i+2)).join(",")+",updated_at=NOW() WHERE id=$1 RETURNING "+columns,[req.params.id,...entries.map(([,v])=>v)]);
- if(!rows.length)return res.status(404).json({message:"User not found"});
- res.json(rows[0]);
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  const {rows}=await client.query("UPDATE users SET "+entries.map(([k],i)=>mapping[k]+"=$"+(i+2)).join(",")+",updated_at=NOW() WHERE id=$1 RETURNING "+columns,[req.params.id,...entries.map(([,v])=>v)]);
+  if(!rows.length){await client.query("ROLLBACK");return res.status(404).json({message:"User not found"});}
+  await client.query("INSERT INTO audit_events(id,actor,action,detail) VALUES($1,$2,'USER_UPDATED',$3)",[randomUUID(),req.user.employeeId,JSON.stringify({userId:req.params.id,changes:p.data})]);
+  await client.query("COMMIT");
+  res.json(rows[0]);
+ }catch(e){await client.query("ROLLBACK");throw e;}finally{client.release();}
 });
 router.get("/stats/processing",async(req,res)=>{
  const counts=await Claim.aggregate([{$group:{_id:"$status",count:{$sum:1}}}]);
