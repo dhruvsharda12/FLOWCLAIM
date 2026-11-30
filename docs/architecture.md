@@ -1,41 +1,9 @@
-# FlowClaim System Architecture
+# Architecture
 
-FlowClaim is an enterprise expense verification and deterministic policy-enforcement platform.
+React role-specific workspaces call the authenticated Express API. MongoDB stores claims, private receipt bytes, stage evidence and state transitions. PostgreSQL stores users, budgets, ledger entries, audits, versioned policies and reimbursement confirmations. Redis/BullMQ dispatches retryable jobs; Redis fingerprint indexes accelerate fraud screening but persistent reservation is authoritative for exact duplicates.
 
----
+The worker invokes Gemini only for structured receipt extraction and optional explanation. Fraud matching, DAG evaluation, anomaly scoring, audit selection and financial commitment are deterministic. Only the ledger transaction can authorize a monetary commitment. Manager decisions are restricted to assigned employees and must not override confirmed duplicate or blocking-policy checks.
 
-## 1. Core Architecture Principles
+The API and worker are separate processes. The internal worker API requires a dedicated secret; ordinary JWTs are not worker credentials. Cross-database recovery reconciles financial commitments and recorded settlement state. This is not a distributed ACID transaction across MongoDB and PostgreSQL.
 
-1. **Deterministic Business Decisions**:
-   AI/ML extracts receipt information, but all policy validations, status transitions, and financial ledger writes are deterministically verified in the backend.
-
-2. **Clean Separation of Storage**:
-   - **PostgreSQL**: Stores relational, transactional, and audit data (users, auth, ledger).
-   - **MongoDB**: Stores semi-structured document data (claims, line items, receipt metadata).
-   - **Redis**: Provides rate limiting, volatile session tokens, and worker job queueing.
-
-3. **Layered Module Structure**:
-   ```
-   FlowClaim/
-   ├── frontend/         # React 19 + Vite + Lucide UI
-   ├── backend2/         # Node.js + Express (ESM) modular API
-   ├── worker/           # Background BullMQ pipeline daemon
-   ├── packages/         # Standalone calculation engines
-   │   ├── policy-engine
-   │   ├── fraud-engine
-   │   └── anomaly-engine
-   └── docs/             # Technical specifications & guides
-   ```
-
----
-
-## 2. Request & Execution Flow
-
-```
-[Employee Client] ──> [Vite Dev Proxy: 5173] ──> [Express API: 5000]
-                                                          │
-          ┌─────────────────┬─────────────────────────────┤
-          ▼                 ▼                             ▼
-   [PostgreSQL]        [MongoDB]                     [Redis]
- (Users & Auth)     (Claims & Receipts)       (Rate Limits & Queue)
-```
+Private receipts currently use MongoDB; historical s3Client/storage filenames refer to adapters, not an active S3 integration.

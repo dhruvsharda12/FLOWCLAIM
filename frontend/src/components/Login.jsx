@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { Sparkles, Eye, EyeOff, Lock, Mail, ArrowRight, ShieldCheck } from 'lucide-react';
+import { Sparkles, Eye, EyeOff, Lock, Mail, ArrowRight } from 'lucide-react';
 import './Login.css';
 
 export default function Login() {
@@ -74,12 +74,12 @@ export default function Login() {
         {/* Form */}
         <form onSubmit={handleSubmit} className="fc-auth-form">
           <div className="fc-input-group">
-            <label className="fc-input-label">Corporate Email</label>
+            <label className="fc-input-label" htmlFor="login-email">Corporate Email</label>
             <div className="fc-auth-input-wrap">
               <Mail size={16} className="fc-auth-input-icon" />
               <input
                 type="email"
-                name="email"
+                id="login-email" autoComplete="email" name="email"
                 placeholder="name@flowclaim.internal"
                 value={formData.email}
                 onChange={handleChange}
@@ -91,7 +91,7 @@ export default function Login() {
 
           <div className="fc-input-group">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <label className="fc-input-label">Password</label>
+              <label className="fc-input-label" htmlFor="login-password">Password</label>
               <Link to="/forgot-password" className="fc-auth-forgot-link">
                 Forgot password?
               </Link>
@@ -100,7 +100,7 @@ export default function Login() {
               <Lock size={16} className="fc-auth-input-icon" />
               <input
                 type={showPassword ? 'text' : 'password'}
-                name="password"
+                id="login-password" autoComplete="current-password" name="password"
                 placeholder="••••••••••••"
                 value={formData.password}
                 onChange={handleChange}
@@ -109,7 +109,7 @@ export default function Login() {
               />
               <button
                 type="button"
-                className="fc-auth-eye-btn"
+                aria-label={showPassword?"Hide password":"Show password"} className="fc-auth-eye-btn"
                 onClick={() => setShowPassword(!showPassword)}
               >
                 {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}

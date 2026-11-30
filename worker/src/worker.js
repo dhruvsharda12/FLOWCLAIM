@@ -29,7 +29,7 @@ async function bootstrap() {
   const fraudEngine = createFraudEngine({
     store: fingerprintStore,
     config: { hammingThreshold: config.worker.hammingThreshold,
-      decodeImage: async bytes => new Uint8Array(await sharp(Buffer.from(bytes),{limitInputPixels:25000000}).rotate().flatten({background:'#ffffff'}).resize(9,8,{fit:'fill'}).greyscale().raw().toBuffer())
+      decodeImage: async bytes => new Uint8Array(await sharp(Buffer.from(bytes),{limitInputPixels:25000000}).rotate().flatten({background:'#ffffff'}).resize(9,8,{fit:'fill'}).toColourspace('b-w').raw().toBuffer())
     },
   });
 

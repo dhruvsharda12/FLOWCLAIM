@@ -1,4 +1,4 @@
-/* Auth Pages - Light Cream Professional Palette */
+/* Auth Pages - Graphite Professional Palette */
 
 .fc-auth-page {
   min-height: 100vh;
@@ -8,8 +8,8 @@
   padding: 32px 20px;
   background-color: var(--fc-bg-base);
   background-image: 
-    radial-gradient(circle at 10% 20%, rgba(244, 239, 230, 0.8) 0%, transparent 40%),
-    radial-gradient(circle at 90% 80%, rgba(244, 239, 230, 0.8) 0%, transparent 40%);
+    radial-gradient(circle at 10% 20%, rgba(126, 146, 179, 0.16) 0%, transparent 40%),
+    radial-gradient(circle at 90% 80%, rgba(52, 72, 105, 0.12) 0%, transparent 40%);
 }
 
 .fc-auth-card {
@@ -41,52 +41,6 @@
 .fc-auth-header p {
   font-size: 13px;
   color: var(--fc-text-muted);
-}
-
-/* Quick Demo Box */
-.fc-quick-demo-box {
-  background-color: var(--fc-bg-subtle);
-  border: 1px solid var(--fc-border);
-  border-radius: var(--fc-radius-md);
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.fc-quick-demo-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: var(--fc-accent-warm);
-}
-
-.fc-quick-demo-btns {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
-}
-
-.fc-demo-pill {
-  padding: 5px 8px;
-  font-size: 11.5px;
-  font-weight: 600;
-  background-color: var(--fc-surface);
-  border: 1px solid var(--fc-border);
-  border-radius: var(--fc-radius-sm);
-  color: var(--fc-text-secondary);
-  cursor: pointer;
-  transition: all var(--fc-transition-fast);
-  text-align: center;
-}
-
-.fc-demo-pill:hover {
-  background-color: var(--fc-accent-warm-light);
-  border-color: var(--fc-accent-warm);
-  color: var(--fc-accent-warm);
 }
 
 /* Auth Form */
@@ -173,3 +127,6 @@
 .fc-auth-link:hover {
   color: var(--fc-accent-warm);
 }
+
+.fc-auth-card :focus-visible{outline:2px solid #667da6;outline-offset:3px}
+@media(max-width:480px){.fc-auth-card{padding:28px 22px}.fc-auth-page{padding:18px 12px}}
