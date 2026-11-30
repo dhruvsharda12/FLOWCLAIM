@@ -45,6 +45,12 @@ const claimSchema = new mongoose.Schema(
       enum: Object.values(CLAIM_STATUS),
       default: CLAIM_STATUS.DRAFT
     },
+    amountMinor: { type: Number, required: true, min: 1 },
+    receiptKey: { type: String, required: true },
+    stageResults: { type: mongoose.Schema.Types.Mixed, default: () => ({}) },
+    transitions: { type: [mongoose.Schema.Types.Mixed], default: [] },
+    failures: { type: [mongoose.Schema.Types.Mixed], default: [] },
+    ledgerTxId: { type: String, default: null },
     policyViolations: {
       type: [String],
       default: []
