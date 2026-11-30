@@ -25,36 +25,6 @@ export default function Login() {
     }));
   };
 
-  const handleQuickDemo = (roleKey) => {
-    const personas = {
-      employee: {
-        email: 'alex.vance@flowclaim.internal',
-        password: 'Password123!',
-        user: { id: 'usr-101', name: 'Alex Vance', email: 'alex.vance@flowclaim.internal', role: 'EMPLOYEE', department: 'Engineering' },
-      },
-      manager: {
-        email: 'sarah.connor@flowclaim.internal',
-        password: 'Password123!',
-        user: { id: 'usr-202', name: 'Sarah Connor', email: 'sarah.connor@flowclaim.internal', role: 'MANAGER', department: 'Engineering Leadership' },
-      },
-      finance: {
-        email: 'finance@flowclaim.internal',
-        password: 'Password123!',
-        user: { id: 'user-fin-1', name: 'Finance Officer', email: 'finance@flowclaim.internal', role: 'FINANCE_ADMIN', department: 'Treasury' },
-      },
-      admin: {
-        email: 'admin@flowclaim.internal',
-        password: 'Password123!',
-        user: { id: 'user-admin-1', name: 'Chief SysAdmin', email: 'admin@flowclaim.internal', role: 'SYSTEM_ADMIN', department: 'Operations' },
-      },
-    };
-
-    const p = personas[roleKey] || personas.employee;
-    login(p.user, `jwt-token-${roleKey}`);
-    if (roleKey === 'finance') navigate('/finance');
-    else if (roleKey === 'admin') navigate('/admin');
-    else navigate('/dashboard');
-  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -73,6 +43,8 @@ export default function Login() {
         navigate('/admin');
       } else if (role === 'FINANCE_ADMIN' || role === 'FINANCE_MANAGER' || role === 'FINANCE') {
         navigate('/finance');
+      } else if (role === 'MANAGER') {
+        navigate('/manager');
       } else {
         navigate('/dashboard');
       }
@@ -95,29 +67,7 @@ export default function Login() {
           <p>Autonomous Corporate Claim & Expense Verification</p>
         </div>
 
-        {/* Demo Fast Login Bar */}
-        <div className="fc-quick-demo-box">
-          <span className="fc-quick-demo-title">
-            <ShieldCheck size={13} />
-            ONE-CLICK PERSONA PREVIEW
-          </span>
-          <div className="fc-quick-demo-btns">
-            <button type="button" onClick={() => handleQuickDemo('employee')} className="fc-demo-pill">
-              Employee
-            </button>
-            <button type="button" onClick={() => handleQuickDemo('manager')} className="fc-demo-pill">
-              Manager
-            </button>
-            <button type="button" onClick={() => handleQuickDemo('finance')} className="fc-demo-pill">
-              Finance
-            </button>
-            <button type="button" onClick={() => handleQuickDemo('admin')} className="fc-demo-pill">
-              Admin
-            </button>
-          </div>
-        </div>
-
-        {error && <div className="fc-auth-error">{error}</div>}
+                {error && <div className="fc-auth-error">{error}</div>}
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="fc-auth-form">
