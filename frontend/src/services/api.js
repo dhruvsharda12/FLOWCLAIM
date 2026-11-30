@@ -72,7 +72,8 @@ export async function apiRequest(endpoint, options = {}) {
     ...(options.headers || {}),
   };
 
-  const url = endpoint.startsWith('http') ? endpoint : `${API_BASE_URL}${endpoint}`;
+  if (!endpoint.startsWith('/')) throw new Error('Relative API endpoint required');
+  const url = `${API_BASE_URL}${endpoint}`;
 
   const res = await fetch(url, {
     ...options,

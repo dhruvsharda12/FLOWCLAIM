@@ -1,6 +1,8 @@
 import {apiRequest} from "./api.js";
 const request=(path,options={})=>apiRequest("/admin"+path,options);
 export const adminApi = {
+ getActivePolicy:()=>request("/policies/active"),
+ publishPolicy:definition=>request("/policies",{method:"POST",body:JSON.stringify(definition)}),
   /**
    * Fetches paginated user accounts.
    * @param {{ page?: number, pageSize?: number, role?: string }} params

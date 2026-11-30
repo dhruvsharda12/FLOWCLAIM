@@ -1,6 +1,8 @@
 import {apiRequest} from "./api.js";
 const request=(path,options={})=>apiRequest("/finance"+path,options);
 export const financeApi = {
+  getReimbursements: ({page=1,pageSize=20}={})=>request(`/reimbursements?page=${page}&pageSize=${pageSize}`),
+  settle: (id,paymentReference)=>request(`/reimbursements/${encodeURIComponent(id)}/settle`,{method:"POST",body:JSON.stringify({paymentReference})}),
   /**
    * Fetches paginated budgets with optional filtering.
    * @param {{ page?: number, pageSize?: number, period?: string, employeeId?: string }} params

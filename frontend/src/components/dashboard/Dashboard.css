@@ -51,3 +51,5 @@
 .fc-page-controls{display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:12px 20px}
 @media(max-width:900px){.fc-work-main{padding:24px 20px}.fc-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.fc-work-hero{align-items:start;flex-direction:column}.fc-form{grid-template-columns:1fr 1fr}}
 @media(max-width:560px){.fc-work-main{padding:16px 12px;gap:16px}.fc-work-hero{padding:22px 18px}.fc-metrics{gap:10px}.fc-metric{padding:14px}.fc-panel-head{padding:16px}.fc-form,.fc-form-grid{grid-template-columns:1fr}.fc-claim-form{padding:16px!important}.fc-work-table th,.fc-work-table td{padding:12px}.fc-work-actions{width:100%}}
+
+.fc-policy-editor{display:grid;gap:14px;margin-top:16px}.fc-policy-editor label{display:grid;gap:8px;font-weight:600}.fc-policy-editor textarea{border:1px solid #cbd5e1;border-radius:8px;padding:14px;font-family:var(--fc-font-mono);font-size:12px;width:100%;resize:vertical}.fc-policy-editor button{justify-self:start}
