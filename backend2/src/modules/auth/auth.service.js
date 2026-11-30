@@ -15,8 +15,8 @@ export const registerUser = async ({
 
   const result = await pool.query(
     `INSERT INTO users
-      (full_name, email, password_hash, employee_id, department, role)
-     VALUES ($1, $2, $3, $4, $5, $6)
+      (full_name, email, password_hash, employee_id, department, role, is_active)
+     VALUES ($1, $2, $3, $4, $5, $6, false)
      RETURNING id, full_name, email, employee_id, department, role, is_active`,
     [name, email.toLowerCase(), passwordHash, employeeId, department, "employee"]
   );
@@ -55,7 +55,7 @@ export const loginUser = async ({ email, password }) => {
   const token = jwt.sign(
     { id: user.id, role: user.role },
     env.JWT_SECRET,
-    { expiresIn: env.JWT_EXPIRES_IN || "1d" }
+    { algorithm: 'HS256', expiresIn: env.JWT_EXPIRES_IN || "1d" }
   );
 
   const { password_hash, ...safeUser } = user;

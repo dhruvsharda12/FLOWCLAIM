@@ -44,7 +44,7 @@ export default function Register() {
     try {
       setLoading(true);
       await register(formData);
-      navigate('/');
+      navigate('/',{state:{notice:'Account requested. Contact your administrator for activation before signing in.'}});
     } catch (err) {
       setError(err.message || 'Registration failed.');
     } finally {

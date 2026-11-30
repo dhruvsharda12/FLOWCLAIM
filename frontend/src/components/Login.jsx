@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { Sparkles, Eye, EyeOff, Lock, Mail, ArrowRight, ShieldCheck } from 'lucide-react';
 import './Login.css';
 
 export default function Login() {
   const navigate = useNavigate();
+  const location=useLocation();
   const { login } = useAuth();
 
   const [formData, setFormData] = useState({
@@ -67,7 +68,8 @@ export default function Login() {
           <p>Autonomous Corporate Claim & Expense Verification</p>
         </div>
 
-                {error && <div className="fc-auth-error">{error}</div>}
+                {location.state?.notice&&<p role="status" style={{padding:12,background:"#e7f4ec",borderRadius:8}}>{location.state.notice}</p>}
+        {error && <div className="fc-auth-error">{error}</div>}
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="fc-auth-form">

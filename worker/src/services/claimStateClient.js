@@ -28,7 +28,7 @@ export function createClaimStateClient(customConfig = {}) {
       ...(options.headers || {}),
     };
 
-    const res = await fetch(url, { ...options, headers, signal: AbortSignal.timeout(20000) });
+    const res = await fetch(url, { ...options, headers, redirect:'error', signal: AbortSignal.timeout(20000) });
 
     if (res.status === 204) {
       return null;
@@ -37,7 +37,7 @@ export function createClaimStateClient(customConfig = {}) {
     const data = await res.json().catch(() => null);
 
     if (!res.ok) {
-      const err = new Error(data?.error?.message || `Internal API HTTP ${res.status} on ${path}`);
+      const err = new Error(data?.error?.message || data?.message || `Internal API HTTP ${res.status} on ${path}`);
       err.code = data?.error?.code || 'INTERNAL_API_ERROR';
       err.httpStatus = res.status;
       err.details = data?.error?.details;

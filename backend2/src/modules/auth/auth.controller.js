@@ -31,7 +31,7 @@ export const register = async (req, res) => {
 
     return res.status(201).json({
       success: true,
-      message: "User registered successfully",
+      message: "Account requested. An administrator must activate it before sign-in.",
       user
     });
 
@@ -113,7 +113,6 @@ export const forgotPassword = async (req, res) => {
     const message = "If an account exists, a reset link will be sent.";
 
     if (!result) {
-      console.log(`[AUTH] Forgot password request for '${validation.data.email}': account not found in database.`);
       return res.status(200).json({
         success: true,
         message
@@ -139,7 +138,6 @@ This link expires in 15 minutes.
 If you did not request this, please ignore this email.`
     });
 
-    console.log(`[AUTH] Password reset email successfully dispatched to ${result.user.email}. Message ID: ${mailInfo.messageId}, Accepted: ${JSON.stringify(mailInfo.accepted)}`);
 
     return res.status(200).json({
       success: true,
