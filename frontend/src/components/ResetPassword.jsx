@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import { Sparkles, Lock, ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff } from 'lucide-react';
+import { authApi } from '../services/api.js';
 import './ResetPassword.css';
 
 export default function ResetPassword() {
@@ -36,11 +37,7 @@ export default function ResetPassword() {
 
     try {
       setLoading(true);
-      await fetch(`http://localhost:5000/api/auth/reset-password/${token}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
-      }).catch(() => null);
+      await authApi.resetPassword(token, password);
 
       setSuccess('Password reset successfully! Redirecting to login...');
       setTimeout(() => navigate('/'), 1800);
