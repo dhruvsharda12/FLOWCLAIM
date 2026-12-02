@@ -15,7 +15,7 @@ function fixture({amount=50000,extracted=50000,budget=100000,auditRate=0,duplica
   reserveFingerprint:async()=>duplicate?{reserved:false,matchedClaimId:"other"}:{reserved:true},
   transition:async({from,to})=>{assert.equal(c.status,from);c.status=to;transitions.push(to);},
   saveStageResult:async(_id,stage,data)=>{if(failAfterCommit&&stage==="financial"){failAfterCommit=false;throw Error("state service unavailable");}c.stageResults[stage]=structuredClone(data);},
-  getActivePolicy:async()=>({policyId:"p",version:1,name:"Test policy",status:"ACTIVE",rules:[{ruleId:"amount",code:"AMOUNT",description:"Receipt total matches",severity:"BLOCKING",dependsOn:[],condition:{field:"derived.claimedMatchesReceipt",op:"eq",value:true}}]}),
+  getActivePolicy:async()=>({policyId:"p",version:1,name:"Test policy",status:"ACTIVE",rules:[{ruleId:"amount",code:"AMOUNT_MISMATCH",description:"Receipt total matches",severity:"BLOCKING",dependsOn:[],condition:{field:"derived.claimedMatchesReceipt",op:"eq",value:true}}]}),
   getApprovedExpenses:async()=>[]
  };
  const ledger={commitClaim:async input=>{const previous=commits.find(x=>x.idempotencyKey===input.idempotencyKey);if(previous)return {status:"ALREADY_COMMITTED",ledgerEntryId:"real-test-entry"};if(input.amountMinor>budget)return {status:"INSUFFICIENT_BUDGET"};commits.push(input);return {status:"COMMITTED",ledgerEntryId:"real-test-entry"};}};
@@ -46,6 +46,22 @@ test("a cleared visual match cannot hide a separate semantic match",async()=>{
  assert.equal(f.commits.length,0);
 });
 test("receipt mismatch requires correction",async()=>{const f=fixture({extracted:1});assert.equal((await f.run()).status,"NEEDS_CORRECTION");assert.equal(f.commits.length,0);});
+test("emergency receipt exception resumes checks before committing",async()=>{
+ const f=fixture({extracted:1});
+ await f.run();
+ f.c.status="PARSING";
+ f.c.receiptMismatchOverride={revision:0,actor:"MANAGER",reason:"Verified alternate evidence"};
+ assert.equal((await f.run()).status,"APPROVED");
+ assert.equal(f.c.stageResults.fraud.verification.verdict,"NOT_DUPLICATE");
+ assert.equal(f.commits[0].amountMinor,50000);
+});
+test("emergency receipt exception still requires sufficient budget",async()=>{
+ const f=fixture({extracted:1,budget:100});
+ f.c.receiptMismatchOverride={revision:0,actor:"MANAGER",reason:"Verified alternate evidence"};
+ assert.equal((await f.run()).status,"REJECTED");
+ assert.equal(f.c.stageResults.financial.status,"INSUFFICIENT_BUDGET");
+ assert.equal(f.commits.length,0);
+});
 test("a policy that needs unreadable OCR evidence cannot reach the ledger",async()=>{
  const f=fixture();
  const extract=f.deps.receiptAi.extract;

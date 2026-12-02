@@ -48,9 +48,13 @@ test("authenticated submission and real PostgreSQL commitment", {skip:process.en
   assert.equal((await req("/api/auth/login","POST",{email,password})).status,403);
   const employee=(await registered.json()).user;
   const financeId="FIN-"+suffix,financeEmail=financeId+"@example.com",adminEmail="admin-"+suffix+"@example.com";
+  const managerId="MGR-"+suffix,managerEmail=managerId+"@example.com";
   const finance=await req("/api/auth/register","POST",{name:"Test Finance",email:financeEmail,password,employeeId:financeId});
   assert.equal(finance.status,201);
   const financeUser=(await finance.json()).user;
+  const manager=await req("/api/auth/register","POST",{name:"Test Manager",email:managerEmail,password,employeeId:managerId});
+  assert.equal(manager.status,201);
+  const managerUser=(await manager.json()).user;
   await pool.query(`INSERT INTO users(full_name,email,password_hash,employee_id,role,is_active)
     SELECT 'Test Administrator',$1,password_hash,$2,'admin',true FROM users WHERE id=$3`,
     [adminEmail,"ADMIN-"+suffix,employee.id]);
@@ -58,11 +62,15 @@ test("authenticated submission and real PostgreSQL commitment", {skip:process.en
   assert.equal(adminLogin.status,200);
   token=(await adminLogin.json()).token;
   assert.equal((await req("/api/admin/users")).status,200);
-  assert.equal((await req("/api/admin/users/"+employee.id,"PATCH",{active:true})).status,200);
+  assert.equal((await req("/api/admin/users/"+managerUser.id,"PATCH",{active:true,role:"manager"})).status,200);
+  assert.equal((await req("/api/admin/users/"+employee.id,"PATCH",{active:true,managerId})).status,200);
   assert.equal((await req("/api/admin/users/"+financeUser.id,"PATCH",{active:true,role:"finance_manager"})).status,200);
   const financeLogin=await req("/api/auth/login","POST",{email:financeEmail,password});
   assert.equal(financeLogin.status,200);
   const financeToken=(await financeLogin.json()).token;
+  const managerLogin=await req("/api/auth/login","POST",{email:managerEmail,password});
+  assert.equal(managerLogin.status,200);
+  const managerToken=(await managerLogin.json()).token;
   const login=await req("/api/auth/login","POST",{email,password});assert.equal(login.status,200);token=(await login.json()).token;
   const employeeToken=token;
   assert.equal((await req("/api/admin/users")).status,403);
@@ -71,7 +79,8 @@ test("authenticated submission and real PostgreSQL commitment", {skip:process.en
   let image=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jPioAAAAASUVORK5CYII=","base64");
   if(realWorker){
    const sharp=createRequire(new URL("../../../worker/package.json",import.meta.url))("sharp");
-   const lines=["Fixture Cafe "+employeeId,"Invoice Date: "+date,"Grand Total INR "+(amountMinor/100).toFixed(2)];
+   // The receipt is one rupee lower, so the real worker needs a manager exception.
+   const lines=["Fixture Cafe "+employeeId,"Invoice Date: "+date,"Grand Total INR "+((amountMinor-100)/100).toFixed(2)];
    const text=lines.map((line,index)=>`<text x="45" y="${80+index*80}">${line}</text>`).join("");
    image=await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="340"><rect width="100%" height="100%" fill="white"/><g font-family="sans-serif" font-size="44">${text}</g></svg>`)).png().toBuffer();
   }
@@ -98,7 +107,22 @@ test("authenticated submission and real PostgreSQL commitment", {skip:process.en
    }
    assert.equal(claim?.status,status,claim?.transitions?.at(-1)?.reason||claim?.failures?.at(-1)?.message);
   }
-  await expectClaim(id,"REJECTED");
+  let budgetRejectionRevision=0;
+  if(realWorker){
+   await expectClaim(id,"NEEDS_CORRECTION");
+   token=managerToken;
+   const review=await req("/api/manager/claims");
+   assert.equal(review.status,200);
+   assert.ok((await review.json()).claims.some(claim=>claim.claimId===id));
+   const override=await req("/api/manager/claims/"+id+"/decision","POST",{
+    action:"APPROVE_RECEIPT_MISMATCH",reason:"Documented amount correction for integration test",
+   });
+   assert.equal(override.status,202);
+   budgetRejectionRevision=(await override.json()).claim.revision;
+   assert.equal(budgetRejectionRevision,1);
+   token=employeeToken;
+  }
+  await expectClaim(id,"REJECTED",budgetRejectionRevision);
   const rejected=await req("/api/claims/"+id);
   assert.equal((await rejected.json()).claim.stageResults.financial.status,"NO_BUDGET");
   assert.equal((await req("/api/claims/"+id+"/submit","POST")).status,409);
@@ -107,8 +131,9 @@ test("authenticated submission and real PostgreSQL commitment", {skip:process.en
   token=employeeToken;
   const retry=await req("/api/claims/"+id+"/submit","POST");
   assert.equal(retry.status,202);
-  assert.equal((await retry.json()).claim.revision,1);
-  await expectClaim(id,"APPROVED",1);
+  const retryRevision=budgetRejectionRevision+1;
+  assert.equal((await retry.json()).claim.revision,retryRevision);
+  await expectClaim(id,"APPROVED",retryRevision);
   const result=await pool.query("SELECT amount_minor FROM ledger_entries WHERE claim_id=$1",[id]);assert.equal(Number(result.rows[0].amount_minor),amountMinor);
   const balance=await pool.query("SELECT spent_minor FROM budgets WHERE employee_id=$1",[employeeId]);assert.equal(Number(balance.rows[0].spent_minor),amountMinor);
   const audit=await pool.query("SELECT 1 FROM audit_events WHERE claim_id=$1 AND action='CLAIM_COMMITTED'",[id]);assert.equal(audit.rowCount,1);
