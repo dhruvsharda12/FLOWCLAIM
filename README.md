@@ -1,8 +1,17 @@
 # FlowClaim
 
-Autonomous employee expense verification, with deterministic financial authorization.
+FlowClaim verifies employee expense claims against receipt evidence, company policy, and available budgets. Employees submit claims, managers resolve exceptions, and finance teams record reimbursements after payment.
 
-**Active applications:** `backend2/` (Express API), `worker/` (BullMQ verification), `frontend/` (React/Vite). Shared algorithm packages live in `packages/`. The obsolete prototype backend was removed from the refactoring branch; its history is retained in Git.
+## Find your way around
+
+| If you want to change… | Start here |
+| --- | --- |
+| Sign-in, claim submission, or role-specific API endpoints | [API routes](backend2/src/routes/index.js) and [API modules](backend2/src/modules/) |
+| Employee, manager, finance, or admin screens | [Frontend routes](frontend/src/App.jsx) and the [frontend guide](frontend/README.md) |
+| Receipt checks and claim state changes | [Claim processor](worker/src/processors/processClaim.js) and [claim workflow](docs/workflow.md) |
+| Duplicate detection, policy rules, or anomaly scoring | [Shared packages](packages/) |
+| Monthly budgets and financial commitments | [Ledger package](packages/ledger/src/index.js) and [database schema](docs/database-schema.md) |
+| Docker setup or CI | [Docker configuration](infrastructure/docker/) and [CI workflow](.github/workflows/ci.yml) |
 
 ## Start locally
 
@@ -25,10 +34,11 @@ AI never authorizes money. Duplicate suspicions are not proof of fraud. Exact du
 
 ## Validation
 
-`npm test` — algorithm and worker unit tests.  
-`npm run test:backend` — API unit tests.  
-`npm run test:integration` — isolated database integration tests; use the test settings in [setup](docs/setup-guide.md).  
-`npm run build:frontend` — production build.
+- `npm test` runs the algorithm and worker unit tests.
+- `npm run test:backend` runs the API unit tests.
+- `npm run test:integration` runs the database integration tests with the [isolated test settings](docs/setup-guide.md#verification).
+- `npm --prefix frontend run lint` checks the frontend with ESLint.
+- `npm run build:frontend` builds the production frontend.
 
 GitHub Actions configuration is included. Passing CI and live service smoke tests are required before deployment; code presence alone is not proof of a successful run.
 
