@@ -58,7 +58,7 @@ import { evaluateCondition } from '../rules/condition.js';
  *   evaluatedAt: string
  * }}
  */
-export function evaluatePolicy({ policy, facts }) {
+export function evaluatePolicy({ policy, facts, allowReceiptAmountMismatch = false }) {
   if (!policy || typeof policy !== 'object') {
     throw new Error('Policy definition must be an object');
   }
@@ -122,14 +122,17 @@ export function evaluatePolicy({ policy, facts }) {
       evaluation = { passed: false, reason: `Evaluation error: ${err.message}` };
     }
 
-    if (evaluation.passed) {
+    const amountException = allowReceiptAmountMismatch && !evaluation.passed &&
+      rule.code === 'AMOUNT_MISMATCH' && rule.condition.field === 'derived.claimedMatchesReceipt' &&
+      rule.condition.op === 'eq' && rule.condition.value === true;
+    if (evaluation.passed || amountException) {
       ruleStatusMap.set(ruleId, 'PASSED');
       ruleResults.push({
         ruleId: rule.ruleId,
         code: rule.code,
         status: 'PASSED',
         severity: rule.severity,
-        message: 'Rule condition satisfied',
+        message: amountException ? 'Manager authorized the receipt amount exception' : 'Rule condition satisfied',
       });
     } else {
       ruleStatusMap.set(ruleId, 'FAILED');

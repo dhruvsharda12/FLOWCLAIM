@@ -25,6 +25,7 @@ class UnreadableReceipt(ValueError):
     pass
 
 
+# Keep the first occurrence of each candidate value.
 def unique(values):
     values = set(values)
     if len(values) > 1:
@@ -32,6 +33,7 @@ def unique(values):
     return next(iter(values), None)
 
 
+# Read amounts on rows that match the requested receipt labels.
 def money_rows(lines, labels, layout_artifacts=False):
     currency = rf"(?:{INR}|[%#])" if layout_artifacts else rf"(?:{INR})"
     ending = r"\s*(?:FF)?[=|~.\-—\s]*" if layout_artifacts else r"\s*"
@@ -52,6 +54,7 @@ def money_rows(lines, labels, layout_artifacts=False):
     return unique(values)
 
 
+# Look for the transaction date among the printed date fields.
 def transaction_date(lines, rail_ticket=False):
     dates = []
     label = r"booked\s+on" if rail_ticket else r"(?:(?:invoice|receipt|transaction|purchase|bill)\s+)?date"
@@ -73,6 +76,7 @@ def transaction_date(lines, rail_ticket=False):
     return unique(dates)
 
 
+# Look for the merchant in the receipt header.
 def merchant_name(lines):
     explicit = [
         match[1].strip()
@@ -91,6 +95,7 @@ def merchant_name(lines):
     return None
 
 
+# Turn the OCR text into fields the claim worker can verify.
 def extract_fields(text):
     text = unicodedata.normalize("NFKC", text)
     lines = [line.strip() for line in text.splitlines() if line.strip()]
@@ -123,6 +128,7 @@ def extract_fields(text):
     }
 
 
+# Run one OCR tool with a time limit.
 def run_tool(command, data=None, threads=None):
     env = dict(os.environ, OMP_THREAD_LIMIT=str(threads)) if threads else None
     return subprocess.run(
@@ -131,10 +137,12 @@ def run_tool(command, data=None, threads=None):
     ).stdout
 
 
+# Read text from a receipt image with Tesseract.
 def ocr(tesseract, data):
     return run_tool([tesseract, "stdin", "stdout", "-l", "eng", "--psm", "6"], data, threads=1).decode("utf-8")
 
 
+# Convert PDF pages to images before running OCR.
 def pdf_text(data, tesseract, pdftoppm):
     with tempfile.TemporaryDirectory(prefix="flowclaim-ocr-") as directory:
         root = Path(directory)
@@ -148,6 +156,7 @@ def pdf_text(data, tesseract, pdftoppm):
         return "\n".join(ocr(tesseract, page.read_bytes()) for page in pages)
 
 
+# Read the receipt from stdin and return the parsed fields as JSON.
 def main():
     mode, tesseract, pdftoppm = sys.argv[1:]
     if mode == "--check":

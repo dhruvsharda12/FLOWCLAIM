@@ -1,16 +1,15 @@
-# React + Vite
+# FlowClaim frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+The React app provides workspaces for employees, managers, administrators, and finance managers. From the repository root, use `npm run dev:frontend` to start Vite. For an end-to-end setup with the API, worker, and databases, follow the [local setup guide](../docs/setup-guide.md).
 
-Currently, two official plugins are available:
+| Area | Source |
+| --- | --- |
+| Routes and workspace access | [App.jsx](src/App.jsx) and [workspace definitions](src/context/workspaces.js) |
+| Sign-in and session state | [AuthContext.jsx](src/context/AuthContext.jsx) and [API client](src/services/api.js) |
+| Employee claims and manager review | [Dashboard](src/components/dashboard/Dashboard.jsx) and [claim dialogs](src/components/claims/) |
+| Users, policy, and queue monitoring | [Admin dashboard](src/pages/AdminDashboard/index.jsx) |
+| Budgets, ledger, and reimbursements | [Finance dashboard](src/pages/FinanceDashboard/index.jsx) |
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+The route guard controls workspace navigation. The API also checks permissions for each protected operation. When changing a request or response, check the corresponding [API contract](../docs/api-contracts.md).
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+Run `npm --prefix frontend run lint` and `npm run build:frontend` from the repository root to check frontend changes.

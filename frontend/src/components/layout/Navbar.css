@@ -1,9 +1,100 @@
 /* Shared authenticated navigation */
-.fc-work-nav{display:flex;align-items:center;justify-content:space-between;gap:24px;background:#fff;border-bottom:1px solid #dde4ef;padding:15px max(24px,calc((100vw - 1340px)/2));position:sticky;top:0;z-index:20}
-.fc-work-brand{display:flex;align-items:center;gap:11px;color:#172c47;font-weight:750;font-size:20px;letter-spacing:-.04em;white-space:nowrap}
-.fc-brand-mark{display:grid;place-items:center;background:#263c60;color:#fff;width:40px;height:40px;border-radius:10px}
-.fc-work-brand small,.fc-work-account small{display:block;letter-spacing:.1em;font-size:9px;color:#718198;font-weight:650;text-transform:uppercase}
-.fc-work-nav nav a{font-size:14px;font-weight:600;color:#2d4973;border-bottom:2px solid #3f6292;padding:12px 6px;white-space:nowrap}
-.fc-work-account{display:flex;align-items:center;gap:10px;min-width:0}.fc-work-account strong{display:block;font-size:13px;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.fc-avatar{display:grid;place-items:center;background:#e6edf7;color:#263c60;width:36px;height:36px;border-radius:50%;font-weight:700;flex:none}
-@media(max-width:720px){.fc-work-nav{padding:12px;gap:12px}.fc-work-nav nav{display:none}.fc-work-account strong,.fc-work-account small,.fc-work-account button span{display:none}.fc-work-brand{font-size:18px}.fc-work-brand small{font-size:8px}}
+
+.fc-work-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  background: #fff;
+  border-bottom: 1px solid #dde4ef;
+  padding: 15px max(24px,calc((100vw - 1340px)/2));
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+
+.fc-work-brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  color: #172c47;
+  font-weight: 750;
+  font-size: 20px;
+  letter-spacing: -.04em;
+  white-space: nowrap;
+}
+
+.fc-brand-mark {
+  display: grid;
+  place-items: center;
+  background: #263c60;
+  color: #fff;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+}
+
+.fc-work-brand small,.fc-work-account small {
+  display: block;
+  letter-spacing: .1em;
+  font-size: 9px;
+  color: #718198;
+  font-weight: 650;
+  text-transform: uppercase;
+}
+
+.fc-work-nav nav a {
+  font-size: 14px;
+  font-weight: 600;
+  color: #2d4973;
+  border-bottom: 2px solid #3f6292;
+  padding: 12px 6px;
+  white-space: nowrap;
+}
+
+.fc-work-account {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.fc-work-account strong {
+  display: block;
+  font-size: 13px;
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fc-avatar {
+  display: grid;
+  place-items: center;
+  background: #e6edf7;
+  color: #263c60;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  font-weight: 700;
+  flex: none;
+}
+
+@media(max-width:720px) {
+  .fc-work-nav {
+    padding: 12px;
+    gap: 12px;
+  }
+  .fc-work-nav nav {
+    display: none;
+  }
+  .fc-work-account strong,.fc-work-account small,.fc-work-account button span {
+    display: none;
+  }
+  .fc-work-brand {
+    font-size: 18px;
+  }
+  .fc-work-brand small {
+    font-size: 8px;
+  }
+}
