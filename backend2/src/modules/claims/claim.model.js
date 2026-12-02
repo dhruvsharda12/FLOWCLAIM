@@ -49,6 +49,7 @@ const claimSchema = new mongoose.Schema(
     revision: { type: Number, default: 0 },
     semanticKey: { type: String, unique: true, sparse: true },
     duplicateClearance: { type: mongoose.Schema.Types.Mixed },
+    receiptMismatchOverride: { type: mongoose.Schema.Types.Mixed },
     exactHash: { type: String, unique: true, sparse: true },
     managerDecision: { type: mongoose.Schema.Types.Mixed },
     ledgerTxId: { type: String, default: null },

@@ -71,6 +71,7 @@ export async function commitClaim(pool, input) {
       };
     }
 
+    // The same claim may have committed while this transaction waited for the budget lock.
     const retry = await client.query(
       "SELECT entry_id, balance_before_minor, balance_after_minor FROM ledger_entries WHERE idempotency_key = $1",
       [idempotencyKey]
@@ -82,6 +83,7 @@ export async function commitClaim(pool, input) {
         balanceBeforeMinor:toSafeInteger(entry.balance_before_minor),
         balanceAfterMinor:toSafeInteger(entry.balance_after_minor) };
     }
+    // PostgreSQL can return bigint values as strings. Convert before doing arithmetic.
     const budget = budgetRes.rows[0];
     const budgetId = budget.budget_id;
     const limitMinor = toSafeInteger(budget.limit_minor);
@@ -159,6 +161,7 @@ export async function commitClaim(pool, input) {
       balanceAfterMinor: balanceAfter
     };
   } catch (err) {
+    // Undo the budget update and ledger insert together if anything fails.
     await client.query('ROLLBACK');
     throw err;
   } finally {
@@ -192,6 +195,7 @@ export async function listLedgerEntries(pool, { page = 1, pageSize = 20, claimId
   const countRes = await pool.query(`SELECT COUNT(*) as total FROM ledger_entries ${whereSql}`, params);
   const total = Number(countRes.rows[0].total);
 
+  // Reuse the count filters for the page query, then append the paging parameters.
   const dataParams = [...params, pageSize, offset];
   const query = `
     SELECT entry_id, claim_id, employee_id, amount_minor, currency, category,

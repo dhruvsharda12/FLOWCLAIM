@@ -21,6 +21,7 @@ import { createProcessClaimProcessor } from './processors/processClaim.js';
 import { createCommitManagerApprovalProcessor } from './processors/commitManagerApproval.js';
 import { createReconciliationService } from './services/reconciliationService.js';
 
+// Connect the services before accepting verification jobs.
 async function bootstrap() {
   const required = {
     DATABASE_URL: config.postgresUrl,
@@ -86,6 +87,7 @@ async function bootstrap() {
   });
 
   // 4. Router function for BullMQ jobs
+  // Send each queue job to the processor for its job name.
   async function jobRouter(job) {
     console.log(`[FlowClaim Worker] Executing job '${job.name}' (id: ${job.id})`);
     switch (job.name) {
@@ -132,6 +134,7 @@ async function bootstrap() {
   });
 
   // Graceful shutdown handling
+  // Stop taking jobs and release connections before the process exits.
   const shutdown = async (signal) => {
     console.log(`[FlowClaim Worker] Received ${signal}. Shutting down gracefully...`);
     clearInterval(reconcileTimer);

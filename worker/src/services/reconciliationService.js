@@ -16,10 +16,12 @@ export function createReconciliationService(dependencies) {
   const { claimState, ledger } = dependencies;
 
   return {
+    // Repair claims that stayed in the financial stage after the ledger commit.
     async reconcile(options = {}) {
       const olderThanMinutes = options.olderThanMinutes ?? 15;
       const cutoff = new Date(Date.now() - olderThanMinutes * 60 * 1000).toISOString();
 
+      // The cutoff gives active jobs time to finish on their own.
       let candidateClaimIds = [];
       try {
         if (claimState.getPendingReconcileClaims) {
