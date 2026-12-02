@@ -2,6 +2,12 @@
 
 FlowClaim verifies employee expense claims against receipt evidence, company policy, and available budgets. Employees submit claims, managers resolve exceptions, and finance teams record reimbursements after payment.
 
+## Live demo
+
+**[Open FlowClaim on Vercel](https://flowclaim-dhruv-shardas-projects.vercel.app)**
+
+The frontend is hosted on Vercel and the API on Render. The full claim verification workflow also requires a running OCR background worker.
+
 ## Find your way around
 
 | If you want to change… | Start here |
