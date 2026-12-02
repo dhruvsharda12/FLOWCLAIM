@@ -1,4 +1,33 @@
-.fc-modal-overlay{position:fixed;inset:0;z-index:1000;background:rgba(16,23,34,.64);backdrop-filter:blur(5px);display:flex;align-items:center;justify-content:center;padding:20px}
-.fc-modal-card.fc-claim-form{width:min(100%,680px);max-height:90vh;overflow:auto;overscroll-behavior:contain;box-shadow:0 24px 80px #0004}
-.fc-modal-card :focus-visible{outline:2px solid #647ba6;outline-offset:3px}
-@media(max-width:600px){.fc-modal-overlay{padding:10px}.fc-modal-card.fc-claim-form{max-height:94vh}}
+.fc-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(16,23,34,.64);
+  backdrop-filter: blur(5px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.fc-modal-card.fc-claim-form {
+  width: min(100%,680px);
+  max-height: 90vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-shadow: 0 24px 80px #0004;
+}
+
+.fc-modal-card :focus-visible {
+  outline: 2px solid #647ba6;
+  outline-offset: 3px;
+}
+
+@media(max-width:600px) {
+  .fc-modal-overlay {
+    padding: 10px;
+  }
+  .fc-modal-card.fc-claim-form {
+    max-height: 94vh;
+  }
+}

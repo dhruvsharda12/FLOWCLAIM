@@ -9,6 +9,7 @@
     "site:bootstrap-admin": "docker compose --env-file infrastructure/docker/site.env -f infrastructure/docker/site.compose.yml run --rm -e BOOTSTRAP_ADMIN_EMAIL -e BOOTSTRAP_ADMIN_PASSWORD api node src/config/bootstrap-admin.js",
     "dev:backend": "npm --prefix backend2 run dev",
     "dev:worker": "npm --prefix worker start",
+    "dev": "npm run dev:frontend",
     "dev:frontend": "npm --prefix frontend run dev",
     "build:frontend": "npm --prefix frontend run build",
     "test": "node --test packages/fraud-engine/tests/*.test.js packages/policy-engine/tests/*.test.js packages/anomaly-engine/tests/*.test.js packages/receipt-ai/tests/*.test.js packages/ledger/tests/*.test.js worker/tests/*.test.js",
