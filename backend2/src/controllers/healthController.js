@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import pool from "../config/postgresql.js";
 import redis from "../config/redis.js";
 import { embeddedWorkerHealth } from "../services/embeddedWorker.js";
+import { getModelStatus } from "../modules/managers/premise-model.js";
 
 export const checkDatabaseHealth = async (req, res) => {
     const status = {
@@ -45,6 +46,7 @@ export const checkDatabaseHealth = async (req, res) => {
             ? "All databases are healthy"
             : "One or more databases are unavailable",
         databases: status,
-        worker: embeddedWorkerHealth()
+        worker: embeddedWorkerHealth(),
+        model: getModelStatus()
     });
 };

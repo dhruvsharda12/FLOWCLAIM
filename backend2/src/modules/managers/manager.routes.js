@@ -6,7 +6,7 @@ import auth from "../../middleware/authMiddleware.js";
 import role from "../../middleware/roleMiddleware.js";
 import { enqueueManagerApproval, enqueueClaim } from "../../integrations/bullmq/queue.js";
 import { createRateLimiter } from "../../middleware/rateLimiter.js";
-import { MODEL_VERSION, normalizeClaim, reference, runNative, runSuite, runCompatibilitySuite, compareCompatibility, COMPAT_ENGINE } from "./premise-model.js";
+import { MODEL_VERSION, normalizeClaim, reference, runNative, runSuite, runCompatibilitySuite, compareCompatibility, getModelStatus } from "./premise-model.js";
 const modelLimit=createRateLimiter({windowMs:60000,max:6,keyPrefix:"rl:premise-model",message:"Model test limit reached; retry in one minute."});
 const router = Router();
 router.use(auth, role("manager"));
@@ -23,7 +23,7 @@ router.get("/model/claims", async (req,res)=>{
   const claims=await Claim.find({employeeId:{$in:ids}}).select("claimId category status amountMinor updatedAt").sort({updatedAt:-1}).limit(100).lean();
   res.json({claims});
 });
-router.get("/model/status", (_req,res)=>res.json({modelVersion:MODEL_VERSION,engine:COMPAT_ENGINE,nativeVerified:false,nativeEnabled:process.env.PREMISE_NATIVE_ENABLED==="1",mode:"READ_ONLY_SHADOW"}));
+router.get("/model/status", (_req,res)=>res.json(getModelStatus()));
 router.post("/model/test",modelLimit,async (_req,res)=>{
   if(process.env.PREMISE_NATIVE_ENABLED!=="1")return res.json(runCompatibilitySuite());
   try { res.json(await runSuite()); }
@@ -37,7 +37,7 @@ router.post("/model/claims/:id",modelLimit,async (req,res)=>{
   if(process.env.PREMISE_NATIVE_ENABLED!=="1")return res.json({claimId:claim.claimId,status:claim.status,revision:claim.revision||0,...compareCompatibility(facts),checkedAt:new Date().toISOString()});
   try {
     const [native]=await runNative([facts]), expected=reference(facts);
-    res.json({claimId:claim.claimId,status:claim.status,revision:claim.revision||0,modelVersion:MODEL_VERSION,engine:"PREMISE_NATIVE",mode:"READ_ONLY_SHADOW",facts,native,reference:expected,match:native===expected,checkedAt:new Date().toISOString()});
+    res.json({claimId:claim.claimId,status:claim.status,revision:claim.revision||0,modelVersion:MODEL_VERSION,engine:"PREMISE_NATIVE",nativeExecuted:true,mode:"READ_ONLY_SHADOW",facts,native,reference:expected,match:native===expected,checkedAt:new Date().toISOString()});
   }catch(e){console.warn("Native Premise claim check failed:",e.code||e.message);res.status(503).json({message:"Native Premise execution unavailable or busy. No simulated result was returned."});}
 });
 // List claims that need attention from this manager.

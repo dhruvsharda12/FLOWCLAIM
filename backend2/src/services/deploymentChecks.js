@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { runCompatibilitySuite } from "../modules/managers/premise-model.js";
+import { runCompatibilitySuite, runSuite } from "../modules/managers/premise-model.js";
 // Read-only startup probes against the real app and configured databases.
 // No fake accounts, claims, receipts, budgets, payments or secret logs.
 export async function runDeploymentChecks(port){
@@ -20,4 +20,8 @@ export async function runDeploymentChecks(port){
   console.log("Deployment smoke PASS: protected model and claim routes, invalid token, internal policy");
   const suite=runCompatibilitySuite();assert.equal(suite.passed,suite.total);assert.equal(suite.nativeVerified,false);
   console.log("Deployment smoke PASS: "+suite.passed+"/"+suite.total+" compatibility scenarios");
+  if(process.env.PREMISE_NATIVE_ENABLED==="1"){
+    const native=await runSuite();assert.equal(native.engine,"PREMISE_NATIVE");assert.equal(native.nativeVerified,true);assert.equal(native.passed,native.total);
+    console.log("Deployment smoke PASS: "+native.passed+"/"+native.total+" NATIVE Premise scenarios in "+native.durationMs+" ms");
+  }
 }

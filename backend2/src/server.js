@@ -78,8 +78,9 @@ async function start() {
   timer.unref();
   const httpServer=app.listen(env.PORT, env.BIND_HOST, () => {
     console.log("FlowClaim API listening on " + env.PORT);
-    if(process.env.FLOWCLAIM_EMBED_WORKER==="1")startEmbeddedWorker(env.PORT);
-    if(process.env.FLOWCLAIM_DEPLOY_CHECKS==="1")runDeploymentChecks(env.PORT).catch(e=>console.error("Deployment smoke check failed:",e.message));
+    const bootWorker=()=>{if(process.env.FLOWCLAIM_EMBED_WORKER==="1")startEmbeddedWorker(env.PORT);};
+    if(process.env.FLOWCLAIM_DEPLOY_CHECKS==="1")runDeploymentChecks(env.PORT).catch(e=>console.error("Deployment smoke check failed:",e.message)).finally(bootWorker);
+    else bootWorker();
   });
   let shuttingDown=false;
   async function shutdown(){

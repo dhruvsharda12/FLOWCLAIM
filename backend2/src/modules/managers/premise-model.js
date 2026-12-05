@@ -1,4 +1,5 @@
-import { spawn } from "node:child_process";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { readFile, writeFile, mkdtemp, rm } from "node:fs/promises";
 import { dirname, join, isAbsolute } from "node:path";
 import { tmpdir } from "node:os";
@@ -72,30 +73,14 @@ export const CASES = [
  ["Duplicate overrides committed",{duplicate:"CONFIRMED",financial:"COMMITTED"},"POSSIBLE_DUPLICATE"],
  ["Blocked overrides review",{policy:"BLOCKED",anomaly:"FLAGGED"},"REJECTED_POLICY"]
 ].map(([name,overrides,expected])=>({name,facts:{...clean,...overrides},expected}));
-function runConsole(binary,source,home,count){
+const exec=promisify(execFile);
+async function runConsole(binary,source,home){
   if(!/^\/tmp\/flowclaim-premise-[A-Za-z0-9]+\/model\.theory$/.test(source))throw Error("Unexpected temporary path");
-  return new Promise((resolve,reject)=>{
-    // Fixed executable and generated local path only; no user-provided source or shell parameters.
-    const child=spawn("/usr/bin/script",["-q","-e","-f","-c","stty -echo; exec "+binary,"/dev/null"],{
-      cwd:dirname(binary),env:{PATH:"/usr/local/bin:/usr/bin:/bin",HOME:home,TMPDIR:home,LANG:"C.UTF-8",TERM:"xterm",DOTNET_ROOT:"/usr/share/dotnet",DOTNET_ROOT_X64:"/usr/share/dotnet",...(process.env.PREMISE_BUILD_TRACE==="1"?{COREHOST_TRACE:"1",DOTNET_HOST_TRACE:"1",DOTNET_HOST_TRACE_VERBOSITY:"3"}:{}),DOTNET_CLI_TELEMETRY_OPTOUT:"1",DOTNET_NOLOGO:"1"},stdio:["pipe","pipe","pipe"],detached:true
-    });
-    let out="",err="",sent=false,exiting=false,settled=false;
-    const finish=(error,value)=>{if(settled)return;settled=true;clearTimeout(timer);if(error){try{process.kill(-child.pid,"SIGKILL")}catch{}reject(error)}else resolve(value)};
-    const timer=setTimeout(()=>finish(Error("Native Premise console timed out: "+out.slice(-500)+" "+err.slice(-300))),18000);
-    child.on("error",e=>finish(e));
-    child.stdin.on("error",()=>{});
-    child.stdout.on("data",chunk=>{
-      out+=chunk.toString();if(out.length>262144)return finish(Error("Native output too large"));
-      if(!sent&&(/Enter expressions|Type expressions|(?:^|[\r\n])\s*>/.test(out))){
-        sent=true;child.stdin.write('(grok "'+source+'")\r\r');
-      }
-      if(sent&&!exiting&&([...out.matchAll(/FCMODEL_(?:POSSIBLE_DUPLICATE|NEEDS_CORRECTION|REJECTED_POLICY|INCOMPLETE|NEEDS_REVIEW|REJECTED_BUDGET|LEDGER_COMMITTED|READY_FOR_LEDGER)/g)].length===count)){
-        exiting=true;child.stdin.write("(bye)\r\r");
-      }
-    });
-    child.stderr.on("data",chunk=>{err+=chunk.toString();if(err.length>262144)finish(Error("Native stderr too large"))});
-    child.on("close",code=>{if(code!==0)finish(Error("Native console exited "+code+": "+out.slice(-3500)+" "+err.slice(-3500)));else finish(null,out)});
-  });
+  const env={PATH:"/usr/local/bin:/usr/bin:/bin",HOME:home,TMPDIR:home,LANG:"C.UTF-8",TERM:"dumb",DOTNET_ROOT:"/usr/share/dotnet",DOTNET_ROOT_X64:"/usr/share/dotnet",DOTNET_BUNDLE_EXTRACT_BASE_DIR:"/opt/flowclaim-premise/bundle",DOTNET_CLI_TELEMETRY_OPTOUT:"1",DOTNET_NOLOGO:"1"};
+  const opts={cwd:dirname(binary),env,timeout:15000,maxBuffer:262144,killSignal:"SIGKILL"};
+  // Direct headless command-line evaluation was verified on Linux after fixing the packaged platform.
+  const r=await exec(binary,["--repl","no","--grok",source],opts);
+  return r.stdout;
 }
 let running=false;
 export async function runNative(cases){
@@ -107,21 +92,30 @@ export async function runNative(cases){
     const binary=(await readFile("/opt/flowclaim-premise/runtime-path","utf8")).trim();
     if(!isAbsolute(binary)||!binary.startsWith("/opt/flowclaim-premise/"))throw Error("Invalid runtime path");
     home=await mkdtemp(join(tmpdir(),"flowclaim-premise-"));
-    // The alpha command-line --eval path throws in a headless Linux process.
-    // Use the documented interactive (grok) path in a private pseudo-terminal.
+    // Use the verified non-interactive --grok command with fixed server-generated source.
     if(!/^\/opt\/flowclaim-premise\/[A-Za-z0-9_./-]+\/premise$/i.test(binary))throw Error("Invalid runtime executable");
     const source=join(home,"model.theory");
-    await writeFile(source,NATIVE_MODEL+"\n"+args.map(a=>'(tell user ($ (fcEvaluate '+a.join(" ")+') "\\n"))').join("\n")+"\n",{mode:0o600});
-    const stdout=await runConsole(binary,source,home,cases.length);
+    await writeFile(source,NATIVE_MODEL+"\n"+args.map(a=>'(tell user ($ (fcEvaluate '+a.join(" ")+') "\\n"))').join("\n")+"\n(wait \\@s{0.5})\n(bye)\n",{mode:0o600});
+    const stdout=await runConsole(binary,source,home);
     const matches=[...stdout.matchAll(/FCMODEL_(POSSIBLE_DUPLICATE|NEEDS_CORRECTION|REJECTED_POLICY|INCOMPLETE|NEEDS_REVIEW|REJECTED_BUDGET|LEDGER_COMMITTED|READY_FOR_LEDGER)/g)].map(m=>m[1]);
     if(matches.length!==cases.length||/\[Failure|\[Warning\s+:Name NotUnderstood/.test(stdout))throw Error("Unexpected native output");
     return matches;
   }finally{running=false;if(home)await rm(home,{recursive:true,force:true}).catch(()=>{});}
 }
+let lastNativeSuite=null;
+export function getModelStatus(){
+ const nativeEnabled=process.env.PREMISE_NATIVE_ENABLED==="1";
+ return {modelVersion:MODEL_VERSION,engine:nativeEnabled?"PREMISE_NATIVE":COMPAT_ENGINE,nativeEnabled,nativeVerified:nativeEnabled&&lastNativeSuite?.passed===true,checkedAt:lastNativeSuite?.checkedAt||null,mode:"READ_ONLY_SHADOW"};
+}
 export async function runSuite(){
-  const start=Date.now(), actual=await runNative(CASES.map(c=>c.facts));
-  const cases=CASES.map((c,i)=>({name:c.name,expected:c.expected,native:actual[i],reference:reference(c.facts),pass:actual[i]===c.expected&&reference(c.facts)===c.expected}));
-  return {modelVersion:MODEL_VERSION,engine:"PREMISE_NATIVE",mode:"READ_ONLY_SHADOW",durationMs:Date.now()-start,passed:cases.filter(c=>c.pass).length,total:cases.length,cases};
+  const start=Date.now();
+  try{
+    const actual=await runNative(CASES.map(c=>c.facts));
+    const cases=CASES.map((c,i)=>({name:c.name,expected:c.expected,native:actual[i],reference:reference(c.facts),pass:actual[i]===c.expected&&reference(c.facts)===c.expected}));
+    const passed=cases.filter(c=>c.pass).length;
+    lastNativeSuite={passed:passed===cases.length,checkedAt:new Date().toISOString()};
+    return {modelVersion:MODEL_VERSION,engine:"PREMISE_NATIVE",nativeVerified:lastNativeSuite.passed,mode:"READ_ONLY_SHADOW",durationMs:Date.now()-start,passed,total:cases.length,cases};
+  }catch(e){if(!/busy/.test(e.message))lastNativeSuite={passed:false,checkedAt:new Date().toISOString()};throw e;}
 }
 
 // Restricted evaluator for the fixed Premise model's expression subset. Not the
