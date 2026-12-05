@@ -154,7 +154,7 @@ payment Method : Card""")
         script = Path(__file__).with_name("receipt.py")
         result = subprocess.run(
             [sys.executable, "-I", str(script), "image/png", "tesseract", "pdftoppm"],
-            input=b"",
+            input="",
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
