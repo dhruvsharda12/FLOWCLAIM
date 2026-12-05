@@ -83,7 +83,7 @@ export const login = async (req, res) => {
     if (error.message === "ACCOUNT_INACTIVE") {
       return res.status(403).json({
         success: false,
-        message: "Your account is inactive"
+        message: "Your account is inactive. Ask your administrator to activate it before signing in."
       });
     }
 
