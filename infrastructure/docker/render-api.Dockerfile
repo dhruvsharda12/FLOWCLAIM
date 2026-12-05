@@ -15,6 +15,16 @@ RUN mkdir -p /opt/flowclaim-premise && curl --fail --location --retry 3 --max-ti
     && find /opt/flowclaim-premise/Providers -type f -name "*.adapter" -exec file {} + \
     && find /opt/flowclaim-premise/Providers -type f -name "*.adapter" -exec sh -c 'ldd "$1" || true' _ {} \; \
     && chown -R node:node /opt/flowclaim-premise
+# Providers are framework-dependent .NET assemblies; install their declared runtime.
+RUN find /opt/flowclaim-premise/Providers -name '*.runtimeconfig.json' -exec cat {} \; \
+    && find /opt/flowclaim-premise/Providers -name '*.adapter' -exec cat {} \; \
+    && curl --fail --location --retry 3 https://packages.microsoft.com/config/debian/12/packages-microsoft-prod.deb -o /tmp/ms.deb \
+    && dpkg -i /tmp/ms.deb && rm /tmp/ms.deb \
+    && apt-get update \
+    && runtime_packages="$(node -e 'const fs=require("fs"),p=require("path"); const root="/opt/flowclaim-premise/Providers"; const names=new Set();function walk(dir){for(const e of fs.readdirSync(dir,{withFileTypes:true})){let f=p.join(dir,e.name);if(e.isDirectory())walk(f);else if(f.endsWith(".runtimeconfig.json")){const o=JSON.parse(fs.readFileSync(f)).runtimeOptions;for(const fw of [o.framework,...(o.frameworks||[])].filter(Boolean)){if(!/^\d+\.\d+\.\d+$/.test(fw.version))throw Error("Unsupported runtime version");const v=fw.version.split(".").slice(0,2).join(".");if(fw.name==="Microsoft.NETCore.App")names.add("dotnet-runtime-"+v);else if(fw.name==="Microsoft.AspNetCore.App")names.add("aspnetcore-runtime-"+v);else throw Error("Unsupported framework "+fw.name)}}}}walk(root);if(!names.size)throw Error("No runtime framework");console.log([...names].join(" "))')" \
+    && apt-get install -y --no-install-recommends $runtime_packages \
+    && dotnet --list-runtimes \
+    && rm -rf /var/lib/apt/lists/*
 COPY infrastructure/docker/premise-LICENSE.md /opt/flowclaim-premise/LICENSE.md
 WORKDIR /app
 COPY packages ./packages

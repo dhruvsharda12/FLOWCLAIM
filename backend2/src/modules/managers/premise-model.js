@@ -77,7 +77,7 @@ function runConsole(binary,source,home,count){
   return new Promise((resolve,reject)=>{
     // Fixed executable and generated local path only; no user-provided source or shell parameters.
     const child=spawn("/usr/bin/script",["-q","-e","-f","-c","stty -echo; exec "+binary,"/dev/null"],{
-      cwd:dirname(binary),env:{PATH:"/usr/local/bin:/usr/bin:/bin",HOME:home,TMPDIR:home,LANG:"C.UTF-8",TERM:"xterm",DOTNET_CLI_TELEMETRY_OPTOUT:"1"},stdio:["pipe","pipe","pipe"],detached:true
+      cwd:dirname(binary),env:{PATH:"/usr/local/bin:/usr/bin:/bin",HOME:home,TMPDIR:home,LANG:"C.UTF-8",TERM:"xterm",DOTNET_ROOT:"/usr/share/dotnet",DOTNET_CLI_TELEMETRY_OPTOUT:"1",DOTNET_NOLOGO:"1"},stdio:["pipe","pipe","pipe"],detached:true
     });
     let out="",err="",sent=false,exiting=false,settled=false;
     const finish=(error,value)=>{if(settled)return;settled=true;clearTimeout(timer);if(error){try{process.kill(-child.pid,"SIGKILL")}catch{}reject(error)}else resolve(value)};
