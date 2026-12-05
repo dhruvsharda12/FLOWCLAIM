@@ -1,11 +1,9 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-import { readFile, mkdtemp, rm } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { readFile, writeFile, mkdtemp, rm } from "node:fs/promises";
 import { dirname, join, isAbsolute } from "node:path";
 import { tmpdir } from "node:os";
 
 export const MODEL_VERSION = "flowclaim-premise-1";
-const exec = promisify(execFile);
 // No submitted claim text or source code ever enters the interpreter.
 export const FIELDS = Object.freeze(["extraction","duplicate","policy","anomaly","audit","visual","financial"]);
 export const STATES = Object.freeze({
@@ -74,6 +72,31 @@ export const CASES = [
  ["Duplicate overrides committed",{duplicate:"CONFIRMED",financial:"COMMITTED"},"POSSIBLE_DUPLICATE"],
  ["Blocked overrides review",{policy:"BLOCKED",anomaly:"FLAGGED"},"REJECTED_POLICY"]
 ].map(([name,overrides,expected])=>({name,facts:{...clean,...overrides},expected}));
+function runConsole(binary,source,home,count){
+  if(!/^\/tmp\/flowclaim-premise-[A-Za-z0-9]+\/model\.theory$/.test(source))throw Error("Unexpected temporary path");
+  return new Promise((resolve,reject)=>{
+    // Fixed executable and generated local path only; no user-provided source or shell parameters.
+    const child=spawn("/usr/bin/script",["-q","-e","-f","-c","stty -echo; exec "+binary,"/dev/null"],{
+      cwd:dirname(binary),env:{PATH:"/usr/local/bin:/usr/bin:/bin",HOME:home,TMPDIR:home,LANG:"C.UTF-8",TERM:"xterm",DOTNET_CLI_TELEMETRY_OPTOUT:"1"},stdio:["pipe","pipe","pipe"],detached:true
+    });
+    let out="",err="",sent=false,exiting=false,settled=false;
+    const finish=(error,value)=>{if(settled)return;settled=true;clearTimeout(timer);if(error){try{process.kill(-child.pid,"SIGKILL")}catch{}reject(error)}else resolve(value)};
+    const timer=setTimeout(()=>finish(Error("Native Premise console timed out: "+out.slice(-500)+" "+err.slice(-300))),18000);
+    child.on("error",e=>finish(e));
+    child.stdin.on("error",()=>{});
+    child.stdout.on("data",chunk=>{
+      out+=chunk.toString();if(out.length>262144)return finish(Error("Native output too large"));
+      if(!sent&&(/Enter expressions|Type expressions|(?:^|[\r\n])\s*>/.test(out))){
+        sent=true;child.stdin.write('(grok "'+source+'")\r\r');
+      }
+      if(sent&&!exiting&&([...out.matchAll(/FCMODEL_(?:POSSIBLE_DUPLICATE|NEEDS_CORRECTION|REJECTED_POLICY|INCOMPLETE|NEEDS_REVIEW|REJECTED_BUDGET|LEDGER_COMMITTED|READY_FOR_LEDGER)/g)].length===count)){
+        exiting=true;child.stdin.write("(bye)\r\r");
+      }
+    });
+    child.stderr.on("data",chunk=>{err+=chunk.toString();if(err.length>32768)finish(Error("Native stderr too large"))});
+    child.on("close",code=>{if(code!==0)finish(Error("Native console exited "+code+": "+out.slice(-900)+" "+err.slice(-300)));else finish(null,out)});
+  });
+}
 let running=false;
 export async function runNative(cases){
   if(!Array.isArray(cases)||cases.length<1||cases.length>CASES.length)throw Error("Invalid case count");
@@ -84,10 +107,12 @@ export async function runNative(cases){
     const binary=(await readFile("/opt/flowclaim-premise/runtime-path","utf8")).trim();
     if(!isAbsolute(binary)||!binary.startsWith("/opt/flowclaim-premise/"))throw Error("Invalid runtime path");
     home=await mkdtemp(join(tmpdir(),"flowclaim-premise-"));
-    const expression="(do "+NATIVE_MODEL+" "+args.map(a=>'(tell user ($ (fcEvaluate '+a.join(" ")+') "\\n"))').join(" ")+")";
-    const {stdout}=await exec(binary,["--logs","no","--repl","no","--eval",expression],{
-      cwd:dirname(binary),env:{PATH:"/usr/local/bin:/usr/bin:/bin",HOME:home,TMPDIR:home,LANG:"C.UTF-8",DOTNET_CLI_TELEMETRY_OPTOUT:"1"},timeout:18000,maxBuffer:262144,killSignal:"SIGKILL"
-    });
+    // The alpha command-line --eval path throws in a headless Linux process.
+    // Use the documented interactive (grok) path in a private pseudo-terminal.
+    if(!/^\/opt\/flowclaim-premise\/[A-Za-z0-9_./-]+\/premise$/i.test(binary))throw Error("Invalid runtime executable");
+    const source=join(home,"model.theory");
+    await writeFile(source,NATIVE_MODEL+"\n"+args.map(a=>'(tell user ($ (fcEvaluate '+a.join(" ")+') "\\n"))').join("\n")+"\n",{mode:0o600});
+    const stdout=await runConsole(binary,source,home,cases.length);
     const matches=[...stdout.matchAll(/FCMODEL_(POSSIBLE_DUPLICATE|NEEDS_CORRECTION|REJECTED_POLICY|INCOMPLETE|NEEDS_REVIEW|REJECTED_BUDGET|LEDGER_COMMITTED|READY_FOR_LEDGER)/g)].map(m=>m[1]);
     if(matches.length!==cases.length||/\[Failure|\[Warning\s+:Name NotUnderstood/.test(stdout))throw Error("Unexpected native output");
     return matches;

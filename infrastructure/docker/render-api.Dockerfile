@@ -1,5 +1,5 @@
 FROM node:24-bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip libicu72 libssl3 zlib1g \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip util-linux libicu72 libssl3 zlib1g \
     && rm -rf /var/lib/apt/lists/*
 RUN mkdir -p /opt/flowclaim-premise && curl --fail --location --retry 3 --max-time 180 \
     'https://github.com/SubThought/Premise/releases/download/Premise_3.4/alpha/linux/premise_3.4_linux-x64.zip' -o /tmp/premise.zip \
