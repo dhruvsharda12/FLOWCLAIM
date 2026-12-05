@@ -1,5 +1,5 @@
 FROM node:24-bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip util-linux libicu72 libssl3 zlib1g \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip util-linux file libicu72 libgcc-s1 libstdc++6 libgomp1 libsqlite3-0 libunwind8 libssl3 zlib1g \
     && rm -rf /var/lib/apt/lists/*
 RUN mkdir -p /opt/flowclaim-premise && curl --fail --location --retry 3 --max-time 180 \
     'https://github.com/SubThought/Premise/releases/download/Premise_3.4/alpha/linux/premise_3.4_linux-x64.zip' -o /tmp/premise.zip \
@@ -9,6 +9,11 @@ RUN mkdir -p /opt/flowclaim-premise && curl --fail --location --retry 3 --max-ti
     && find /opt/flowclaim-premise -type f -iname premise -print -quit > /opt/flowclaim-premise/runtime-path \
     && test -s /opt/flowclaim-premise/runtime-path \
     && chmod +x "$(cat /opt/flowclaim-premise/runtime-path)" \
+    && find /opt/flowclaim-premise/Providers -type f -name "*.adapter" -exec chmod +x {} + \
+    && find /opt/flowclaim-premise/Providers -type f -name "*.so*" -exec chmod +x {} + \
+    && find /opt/flowclaim-premise/Providers -maxdepth 8 -type f -printf "%P\n" \
+    && find /opt/flowclaim-premise/Providers -type f -name "*.adapter" -exec file {} + \
+    && find /opt/flowclaim-premise/Providers -type f -name "*.adapter" -exec sh -c 'ldd "$1" || true' _ {} \; \
     && chown -R node:node /opt/flowclaim-premise
 COPY infrastructure/docker/premise-LICENSE.md /opt/flowclaim-premise/LICENSE.md
 WORKDIR /app
