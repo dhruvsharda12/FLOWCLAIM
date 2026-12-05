@@ -76,15 +76,11 @@ export const CASES = [
 const exec=promisify(execFile);
 async function runConsole(binary,source,home){
   if(!/^\/tmp\/flowclaim-premise-[A-Za-z0-9]+\/model\.theory$/.test(source))throw Error("Unexpected temporary path");
-  const env={PATH:"/usr/local/bin:/usr/bin:/bin",HOME:home,TMPDIR:home,LANG:"C.UTF-8",TERM:"dumb",DOTNET_ROOT:"/usr/share/dotnet",DOTNET_ROOT_X64:"/usr/share/dotnet",DOTNET_BUNDLE_EXTRACT_BASE_DIR:"/opt/flowclaim-premise/bundle",DOTNET_CLI_TELEMETRY_OPTOUT:"1",DOTNET_NOLOGO:"1",DOTNET_PROCESSOR_COUNT:"1",DOTNET_gcServer:"0"};
-  const opts={cwd:dirname(binary),env,timeout:75000,maxBuffer:262144,killSignal:"SIGKILL"};
+  const env={PATH:"/usr/local/bin:/usr/bin:/bin",HOME:home,TMPDIR:home,LANG:"C.UTF-8",TERM:"dumb",DOTNET_ROOT:"/usr/share/dotnet",DOTNET_ROOT_X64:"/usr/share/dotnet",DOTNET_BUNDLE_EXTRACT_BASE_DIR:"/opt/flowclaim-premise/bundle",DOTNET_CLI_TELEMETRY_OPTOUT:"1",DOTNET_NOLOGO:"1"};
+  const opts={cwd:dirname(binary),env,timeout:120000,maxBuffer:262144,killSignal:"SIGKILL"};
   // Direct headless command-line evaluation was verified on Linux after fixing the packaged platform.
-  try{
-    const r=await exec(binary,["--logs","no","--repl","no","--grok",source],opts);
-    return r.stdout;
-  }catch(e){
-    throw Error("Native CLI failure (code="+String(e.code??"none")+", signal="+String(e.signal??"none")+", killed="+String(e.killed??false)+"): "+String(e.stderr||e.stdout||"").slice(-700));
-  }
+  const r=await exec(binary,["--repl","no","--grok",source],opts);
+  return r.stdout;
 }
 let running=false;
 export async function runNative(cases){
