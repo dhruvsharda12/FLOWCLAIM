@@ -30,8 +30,11 @@ RUN find /opt/flowclaim-premise/Providers -name '*.runtimeconfig.json' -exec cat
     && rm -rf /var/lib/apt/lists/*
 COPY infrastructure/docker/premise-LICENSE.md /opt/flowclaim-premise/LICENSE.md
 
-COPY infrastructure/docker/premise-diagnose.sh /tmp/premise-diagnose.sh
-RUN grep -n 'win-x64' /opt/flowclaim-premise/Premise/cfg/Premise.daicho && sed -i 's/win-x64/linux-x64/g' /opt/flowclaim-premise/Premise/cfg/Premise.daicho
+RUN sed -i 's/win-x64/linux-x64/g' /opt/flowclaim-premise/Premise/cfg/Premise.daicho && mkdir -p /opt/flowclaim-premise/bundle && chown node:node /opt/flowclaim-premise/bundle
+WORKDIR /app/backend2
+COPY backend2/src/modules/managers/premise-model.js ./src/modules/managers/premise-model.js
+COPY backend2/tests/unit/premise-model.test.js ./tests/unit/premise-model.test.js
+COPY backend2/package.json ./package.json
 USER node
-RUN sh /tmp/premise-diagnose.sh
-CMD ["node","-e","require('http').createServer((q,s)=>{s.writeHead(503);s.end('Diagnostic only; no execution endpoint')}).listen(process.env.PORT||10000,'0.0.0.0')"]
+RUN TEST_PREMISE_NATIVE=1 node --test tests/unit/premise-model.test.js
+CMD ["node","-e","require('http').createServer((q,s)=>{s.writeHead(503);s.end('Diagnostic only')}).listen(process.env.PORT||10000,'0.0.0.0')"]
