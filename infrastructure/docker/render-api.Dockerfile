@@ -24,6 +24,9 @@ RUN find /opt/flowclaim-premise/Providers -name '*.runtimeconfig.json' -exec cat
     && runtime_packages="$(node -e 'const fs=require("fs"),p=require("path"); const root="/opt/flowclaim-premise/Providers"; const names=new Set();function walk(dir){for(const e of fs.readdirSync(dir,{withFileTypes:true})){let f=p.join(dir,e.name);if(e.isDirectory())walk(f);else if(f.endsWith(".runtimeconfig.json")){const o=JSON.parse(fs.readFileSync(f)).runtimeOptions;for(const fw of [o.framework,...(o.frameworks||[])].filter(Boolean)){if(!/^\d+\.\d+\.\d+$/.test(fw.version))throw Error("Unsupported runtime version");const v=fw.version.split(".").slice(0,2).join(".");if(fw.name==="Microsoft.NETCore.App")names.add("dotnet-runtime-"+v);else if(fw.name==="Microsoft.AspNetCore.App")names.add("aspnetcore-runtime-"+v);else throw Error("Unsupported framework "+fw.name)}}}}walk(root);if(!names.size)throw Error("No runtime framework");console.log([...names].join(" "))')" \
     && apt-get install -y --no-install-recommends $runtime_packages \
     && dotnet --list-runtimes \
+    && find /usr/share/dotnet/host/fxr -name libhostfxr.so -printf "%h\n" > /etc/ld.so.conf.d/premise-dotnet.conf \
+    && ldconfig \
+    && ldconfig -p | grep libhostfxr \
     && rm -rf /var/lib/apt/lists/*
 COPY infrastructure/docker/premise-LICENSE.md /opt/flowclaim-premise/LICENSE.md
 WORKDIR /app
@@ -35,6 +38,6 @@ ENV NODE_ENV=production
 COPY backend2/tests/unit/premise-model.test.js ./backend2/tests/unit/premise-model.test.js
 USER node
 WORKDIR /app/backend2
-RUN TEST_PREMISE_NATIVE=1 node --test tests/unit/premise-model.test.js
+RUN TEST_PREMISE_NATIVE=1 PREMISE_BUILD_TRACE=1 node --test tests/unit/premise-model.test.js
 EXPOSE 10000
 CMD ["node", "src/server.js"]

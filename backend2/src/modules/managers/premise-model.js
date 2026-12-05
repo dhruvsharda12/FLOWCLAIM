@@ -77,7 +77,7 @@ function runConsole(binary,source,home,count){
   return new Promise((resolve,reject)=>{
     // Fixed executable and generated local path only; no user-provided source or shell parameters.
     const child=spawn("/usr/bin/script",["-q","-e","-f","-c","stty -echo; exec "+binary,"/dev/null"],{
-      cwd:dirname(binary),env:{PATH:"/usr/local/bin:/usr/bin:/bin",HOME:home,TMPDIR:home,LANG:"C.UTF-8",TERM:"xterm",DOTNET_ROOT:"/usr/share/dotnet",DOTNET_CLI_TELEMETRY_OPTOUT:"1",DOTNET_NOLOGO:"1"},stdio:["pipe","pipe","pipe"],detached:true
+      cwd:dirname(binary),env:{PATH:"/usr/local/bin:/usr/bin:/bin",HOME:home,TMPDIR:home,LANG:"C.UTF-8",TERM:"xterm",DOTNET_ROOT:"/usr/share/dotnet",DOTNET_ROOT_X64:"/usr/share/dotnet",...(process.env.PREMISE_BUILD_TRACE==="1"?{COREHOST_TRACE:"1",DOTNET_HOST_TRACE:"1",DOTNET_HOST_TRACE_VERBOSITY:"3"}:{}),DOTNET_CLI_TELEMETRY_OPTOUT:"1",DOTNET_NOLOGO:"1"},stdio:["pipe","pipe","pipe"],detached:true
     });
     let out="",err="",sent=false,exiting=false,settled=false;
     const finish=(error,value)=>{if(settled)return;settled=true;clearTimeout(timer);if(error){try{process.kill(-child.pid,"SIGKILL")}catch{}reject(error)}else resolve(value)};
@@ -93,8 +93,8 @@ function runConsole(binary,source,home,count){
         exiting=true;child.stdin.write("(bye)\r\r");
       }
     });
-    child.stderr.on("data",chunk=>{err+=chunk.toString();if(err.length>32768)finish(Error("Native stderr too large"))});
-    child.on("close",code=>{if(code!==0)finish(Error("Native console exited "+code+": "+out.slice(-900)+" "+err.slice(-300)));else finish(null,out)});
+    child.stderr.on("data",chunk=>{err+=chunk.toString();if(err.length>262144)finish(Error("Native stderr too large"))});
+    child.on("close",code=>{if(code!==0)finish(Error("Native console exited "+code+": "+out.slice(-3500)+" "+err.slice(-3500)));else finish(null,out)});
   });
 }
 let running=false;
