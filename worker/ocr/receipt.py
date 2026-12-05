@@ -14,7 +14,7 @@ from pathlib import Path
 
 MAX_BYTES = 10 * 1024 * 1024
 MAX_PAGES = 3
-INR = r"₹|\bINR\b|\bRs\.?(?!\w)"
+INR = r"₹|(?<![A-Za-z0-9])INR(?![A-Za-z0-9])|(?<![A-Za-z0-9])Rs\.?(?!\w)"
 OTHER_CURRENCY = r"[$€£¥]|\b(?:USD|EUR|GBP|AED|CAD|AUD|JPY|SGD)\b"
 AMOUNT = r"(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})*,[0-9]{3})(?:\.[0-9]{1,2})?"
 MONTHS = {name.lower(): i for names in (month_abbr, month_name)
@@ -26,20 +26,21 @@ class UnreadableReceipt(ValueError):
 
 
 # Keep the first occurrence of each candidate value.
-def unique(values):
+def unique(values, message="Conflicting receipt fields"):
     values = set(values)
     if len(values) > 1:
-        raise UnreadableReceipt("Conflicting receipt fields")
+        raise UnreadableReceipt(message)
     return next(iter(values), None)
 
 
 # Read amounts on rows that match the requested receipt labels.
-def money_rows(lines, labels, layout_artifacts=False):
+def money_rows(lines, labels, layout_artifacts=False, conflict_message="Conflicting receipt amounts"):
     currency = rf"(?:{INR}|\(\s*(?:{INR}|[%#])\s*\)|[%#])" if layout_artifacts else rf"(?:{INR}|\(\s*(?:{INR})\s*\))"
-    ending = r"\s*(?:FF)?[=|~.\-—\s]*" if layout_artifacts else r"\s*"
-    anchor = r"(?:^|[|‘’\x22—])\s*" if layout_artifacts else r"^"
+    ending = r"\s*(?:FF)?[=|~.\-—_\s]*" if layout_artifacts else r"\s*"
+    anchor = r"(?:^[\W_]*|[|‘’\x22—_]\s*)" if layout_artifacts else r"^[\W_]*"
+    separator = r"\s*[:=|]?\s*" if layout_artifacts else r"\s*[:=]?\s*"
     pattern = re.compile(
-        rf"{anchor}(?:{labels})\s*[:=]?\s*{currency}?\s*({AMOUNT})(?:\s*(?:{INR}))?{ending}$",
+        rf"{anchor}(?:{labels}){separator}{currency}?\s*({AMOUNT})(?:\s*(?:{INR}))?{ending}$",
         re.I,
     )
     values = []
@@ -51,7 +52,7 @@ def money_rows(lines, labels, layout_artifacts=False):
             if minor > 2**53 - 1:
                 raise UnreadableReceipt("Receipt amount exceeds the supported range")
             values.append(minor)
-    return unique(values)
+    return unique(values, conflict_message)
 
 
 # Look for the transaction date among the printed date fields.
@@ -61,17 +62,17 @@ def transaction_date(lines, rail_ticket=False):
     pattern = re.compile(
         rf"^{label}\s*[:=]?\s*"
         r"(\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4}"
-        r"|\d{1,2}[-/ ]+[A-Za-z]{3,9}[-/ ]+\d{4})(?!\d)",
+        r"|\d{1,2}[-/. ]+[A-Za-z]{3,9}[-/. ]+\d{4})(?!\d)",
         re.I,
     )
     for line in lines:
         # Ordinary receipts may place the invoice number and date on one row.
         # Only permit a known bill/invoice/receipt identifier prefix, not any
         # arbitrary date such as a due date or a boarding date.
-        candidate = re.sub(r"^[|‘’\x22—\s]+", "", line)
+        candidate = re.sub(r"^[\W_]+", "", line)
         if not rail_ticket:
             candidate = re.sub(
-                r"^(?:bill|invoice|receipt)\s*(?:no\.?|number|#)\s*[:=]?\s*\S+\s+(?:[|]\s*)?(?=(?:(?:invoice|receipt|transaction|purchase|bill)\s+)?date\b)",
+                r"^(?:bill|invoice|receipt)\s*(?:no\.?|number|#)\s*[:=]?\s*\S+\s+(?:[\W_]+\s*)?(?=(?:(?:invoice|receipt|transaction|purchase|bill)\s+)?date\b)",
                 "", candidate, flags=re.I,
             )
         match = pattern.match(candidate)
@@ -82,7 +83,7 @@ def transaction_date(lines, rail_ticket=False):
             if month_number is None:
                 continue
             dates.append(date(int(year), month_number, int(day)).isoformat())
-    return unique(dates)
+    return unique(dates, "Conflicting transaction dates")
 
 
 # Look for the merchant in the receipt header.
@@ -94,7 +95,7 @@ def merchant_name(lines):
         if match
     ]
     if explicit:
-        return unique(explicit)
+        return unique(explicit, "Conflicting merchant names")
     for line in lines[:4]:
         line = re.sub(r"^[^\w]+|[^\w]+$", "", line).strip("_ ")
         if re.fullmatch(r"(?:tax invoice|invoice|receipt|cash memo|bill)", line, re.I):
@@ -108,25 +109,28 @@ def merchant_name(lines):
 def extract_fields(text):
     text = unicodedata.normalize("NFKC", text)
     lines = [line.strip() for line in text.splitlines() if line.strip()]
-    rail_ticket = bool(re.search(r"\bPNR\s*:", text, re.I) and
-                       re.search(r"\bBooked\s+From\s+IRCTC\b", text, re.I))
-    gst_invoice = bool(re.search(r"\bTax\s+Invoice\b", text, re.I) and
-                       re.search(r"\bCGST\b", text, re.I) and re.search(r"\bSGST\b", text, re.I))
+    rail_ticket = bool(re.search(r"(?<![A-Za-z0-9])PNR\s*:", text, re.I) and
+                       re.search(r"(?<![A-Za-z0-9])Booked\s+From\s+IRCTC(?![A-Za-z0-9])", text, re.I))
+    gst_invoice = bool(re.search(r"(?<![A-Za-z0-9])Tax\s+Invoice(?![A-Za-z0-9])", text, re.I) and
+                       re.search(r"(?<![A-Za-z0-9])CGST(?![A-Za-z0-9])", text, re.I) and
+                       re.search(r"(?<![A-Za-z0-9])SGST(?![A-Za-z0-9])", text, re.I))
     indian_layout = rail_ticket or gst_invoice
-    if (not re.search(INR, text, re.I) and not indian_layout) or re.search(OTHER_CURRENCY, text, re.I):
-        raise UnreadableReceipt("Receipt lacks unambiguous INR currency")
+    if re.search(OTHER_CURRENCY, text, re.I):
+        raise UnreadableReceipt("Foreign currency is not supported")
+    if not re.search(INR, text, re.I) and not indian_layout:
+        raise UnreadableReceipt("Currency not recognized")
     if rail_ticket and re.search(rf"\bTicket Fare\s*:\s*3\s+{AMOUNT}\s*$", text, re.I | re.M):
         # This IRCTC layout can render the rupee glyph as an isolated '3'
         # before both the ticket fare and total in English OCR.
         lines = [re.sub(rf"(\bTotal Amount\s+)3\s+({AMOUNT})\s*$", r"\1\2", line, flags=re.I)
                  for line in lines]
-    total = money_rows(lines, r"grand total|invoice total|total amount(?: paid| payable)?|total paid|amount paid|total payable|net payable|total", indian_layout)
-    subtotal = money_rows(lines, r"sub\s*total|taxable amount")
-    tax = money_rows(lines, r"total (?:tax|gst)|tax total|tax|gst")
+    total = money_rows(lines, r"grand total|invoice total|total amount(?: paid| payable)?|total paid|amount paid|total payable|net payable|total", indian_layout, "Conflicting receipt totals")
+    subtotal = money_rows(lines, r"sub\s*total|taxable amount", indian_layout, "Conflicting receipt subtotals")
+    tax = money_rows(lines, r"total (?:tax|gst)|tax total|tax|gst", indian_layout, "Conflicting receipt tax totals")
     if gst_invoice:
         # Sum distinct printed GST components only when both are present.
-        cgst = money_rows(lines, r"CGST(?:\s*@\s*\d+(?:\.\d+)?\s*%)?", True)
-        sgst = money_rows(lines, r"SGST(?:\s*@\s*\d+(?:\.\d+)?\s*%)?", True)
+        cgst = money_rows(lines, r"CGST(?:\s*@\s*\d+(?:\.\d+)?\s*%)?", True, "Conflicting receipt tax totals")
+        sgst = money_rows(lines, r"SGST(?:\s*@\s*\d+(?:\.\d+)?\s*%)?", True, "Conflicting receipt tax totals")
         if cgst is not None and sgst is not None:
             components = cgst + sgst
             if tax is not None and tax != components:
@@ -134,8 +138,12 @@ def extract_fields(text):
             tax = components
     merchant = "IRCTC" if rail_ticket else merchant_name(lines)
     purchased = transaction_date(lines, rail_ticket)
-    if not merchant or not purchased or total is None:
-        raise UnreadableReceipt("Receipt lacks a readable merchant, transaction date or total")
+    if not merchant:
+        raise UnreadableReceipt("Merchant name unreadable")
+    if not purchased:
+        raise UnreadableReceipt("Transaction date unreadable")
+    if total is None:
+        raise UnreadableReceipt("Receipt total unreadable")
     return {
         "merchant": merchant,
         "transactionDate": purchased,
@@ -193,7 +201,14 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (UnreadableReceipt, ValueError, subprocess.CalledProcessError):
+    except UnreadableReceipt as exc:
+        print(str(exc), file=sys.stderr)
+        sys.exit(2)
+    except ValueError:
+        print("Transaction date or receipt value is invalid", file=sys.stderr)
+        sys.exit(2)
+    except subprocess.CalledProcessError:
+        print("Receipt file could not be processed by OCR", file=sys.stderr)
         sys.exit(2)
     except (OSError, RuntimeError, subprocess.TimeoutExpired):
         sys.exit(3)

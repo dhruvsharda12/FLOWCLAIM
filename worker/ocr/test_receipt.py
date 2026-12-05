@@ -1,4 +1,7 @@
+import subprocess
+import sys
 import unittest
+from pathlib import Path
 
 from receipt import UnreadableReceipt, extract_fields
 
@@ -95,3 +98,66 @@ payment Method : Card""")
     def test_conflicting_split_tax_is_rejected(self):
         with self.assertRaises(UnreadableReceipt):
             extract_fields("Example Cafe\nTAX INVOICE\nDate: 05-Dec-2026\nCGST @ 2.5% 12.50\nSGST @ 2.5% 12.50\nTotal tax INR 30.00\nGrand Total (%) 525.00")
+
+    def test_grayscale_leading_underscore_and_border_artifacts(self):
+        receipt = extract_fields("""_ Metro Bites Cafe _
+| No. 24, 1st Main Road,
+HSR Layout, Sector 2,
+Bengaluru - 560102, Karnataka
+_ TAX INVOICE
+_ Bill No. : MB/76845 Date : 14-Jan-2025 |
+Cashier : Rahul Time : 12:46 PM
+Item Qty Rate (%) Amount (%)
+_ Subtotal 894.00 _
+_ CGST @ 2.5% | 22.35
+_ SGST @ 2.5% | 22.35
+_ Grand Total (%) 938.70 _
+payment Method : Card""")
+        self.assertEqual(receipt, {
+            "merchant": "Metro Bites Cafe",
+            "transactionDate": "2025-01-14",
+            "currency": "INR",
+            "subtotalMinor": 89400,
+            "taxMinor": 4470,
+            "totalMinor": 93870,
+        })
+
+    def test_combined_bill_and_date_separators_and_dot_month_format(self):
+        for date_line in (
+            "_ Bill No. : MB/76845 | Date : 14-Jan-2025",
+            "_ Bill No. : MB/76845 _ Date : 14-Jan-2025",
+            "_Date: 14.Jan.2025",
+        ):
+            with self.subTest(date_line=date_line):
+                receipt = extract_fields(f"Metro Bites Cafe\n{date_line}\nGrand Total INR 938.70")
+                self.assertEqual(receipt["transactionDate"], "2025-01-14")
+
+    def test_due_date_with_leading_artifact_still_rejected(self):
+        with self.assertRaisesRegex(UnreadableReceipt, "Transaction date unreadable"):
+            extract_fields("Example Cafe\n_ Invoice No: A123 Due date: 05-Dec-2026\nGrand Total INR 500.00")
+
+    def test_specific_unreadable_receipt_messages(self):
+        cases = [
+            ("Example Cafe\nDate: 05-Dec-2026\nGrand Total 500.00", "Currency not recognized"),
+            (BASE + "\nExchange rate USD 1", "Foreign currency is not supported"),
+            (BASE + "\nTotal INR 201", "Conflicting receipt totals"),
+            ("Example Cafe\nGrand Total INR 500.00", "Transaction date unreadable"),
+            ("12345\nDate: 05-Dec-2026\nGrand Total: INR 500.00", "Merchant name unreadable"),
+            ("Example Cafe\nDate: 05-Dec-2026\nSubtotal INR 500.00", "Receipt total unreadable"),
+        ]
+        for text, expected in cases:
+            with self.subTest(expected=expected):
+                with self.assertRaisesRegex(UnreadableReceipt, expected):
+                    extract_fields(text)
+
+    def test_cli_writes_reason_to_stderr_on_unreadable_input(self):
+        script = Path(__file__).with_name("receipt.py")
+        result = subprocess.run(
+            [sys.executable, "-I", str(script), "image/png", "tesseract", "pdftoppm"],
+            input=b"",
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Receipt size is outside the supported range", result.stderr)

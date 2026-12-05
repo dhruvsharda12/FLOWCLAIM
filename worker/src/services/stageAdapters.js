@@ -18,7 +18,11 @@ export function createLocalReceiptAdapter({ python = 'python', tesseract = 'tess
       timeout: 35000,
       maxBuffer: 16 * 1024,
       windowsHide: true,
-    }, (error, stdout) => error ? reject(error) : resolve(stdout));
+    }, (error, stdout, stderr) => {
+      if (!error) return resolve(stdout);
+      error.stderrText = typeof stderr === 'string' ? stderr.trim() : '';
+      return reject(error);
+    });
     child.stdin.on('error', reject);
     child.stdin.end(bytes);
   });
@@ -54,8 +58,9 @@ export function createLocalReceiptAdapter({ python = 'python', tesseract = 'tess
       try {
         raw = JSON.parse(await run(mode, input));
       } catch (error) {
+        const reason = error.stderrText?.split(/\r?\n/)[0]?.trim().slice(0, 200);
         return error.code === 2
-          ? createExtractionError('MISSING_FIELD', 'Receipt fields could not be read unambiguously')
+          ? createExtractionError('MISSING_FIELD', reason || 'Receipt fields could not be read unambiguously')
           : createExtractionError('MODEL_UNAVAILABLE', 'Local receipt OCR failed to run');
       }
       const missingFacts = ['receipt.lineItemCount'];
