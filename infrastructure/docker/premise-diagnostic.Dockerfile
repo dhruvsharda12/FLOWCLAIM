@@ -31,6 +31,7 @@ RUN find /opt/flowclaim-premise/Providers -name '*.runtimeconfig.json' -exec cat
 COPY infrastructure/docker/premise-LICENSE.md /opt/flowclaim-premise/LICENSE.md
 
 COPY infrastructure/docker/premise-diagnose.sh /tmp/premise-diagnose.sh
+RUN grep -n 'win-x64' /opt/flowclaim-premise/Premise/cfg/Premise.daicho && sed -i 's/win-x64/linux-x64/g' /opt/flowclaim-premise/Premise/cfg/Premise.daicho
 USER node
 RUN sh /tmp/premise-diagnose.sh
 CMD ["node","-e","require('http').createServer((q,s)=>{s.writeHead(503);s.end('Diagnostic only; no execution endpoint')}).listen(process.env.PORT||10000,'0.0.0.0')"]
