@@ -59,3 +59,39 @@ Booked From IRCTC WEBSITE""")
     def test_ordinary_invoice_does_not_guess_a_space_separated_amount(self):
         with self.assertRaises(UnreadableReceipt):
             extract_fields("Blue Cafe\nDate 30 November 2025\nGrand total INR 3 862.70")
+
+    def test_actual_cafe_receipt_ocr_layout(self):
+        # Verbatim relevant rows from Tesseract on the generated test image.
+        receipt = extract_fields("""Metro Bites Cafe
+| No. 24, 1st Main Road,
+HSR Layout, Sector 2,
+Bengaluru - 560102, Karnataka
+| TAX INVOICE
+| Bill No. : MB/76845 Date : 14-Jan-2025
+Cashier : Rahul Time : 12:46 PM
+Item Qty Rate (%) Amount (%)
+Subtotal 894.00
+| CGST @ 2.5% 22.35
+| SGST @ 2.5% 22.35
+| Grand Total (%) 938.70
+payment Method : Card""")
+        self.assertEqual(receipt, {"merchant": "Metro Bites Cafe",
+            "transactionDate": "2025-01-14", "currency": "INR",
+            "subtotalMinor": 89400, "taxMinor": 4470, "totalMinor": 93870})
+
+    def test_parenthesized_rupee_and_combined_invoice_date(self):
+        receipt = extract_fields("Example Cafe\nInvoice No: A123 Date: 05-Dec-2026\nGrand Total (₹) 500.00")
+        self.assertEqual(receipt["totalMinor"], 50000)
+        self.assertEqual(receipt["transactionDate"], "2026-12-05")
+
+    def test_due_date_not_mistaken_for_purchase_date(self):
+        with self.assertRaises(UnreadableReceipt):
+            extract_fields("Example Cafe\nInvoice No: A123 Due date: 05-Dec-2026\nGrand Total INR 500.00")
+
+    def test_percent_artifact_requires_indian_layout(self):
+        with self.assertRaises(UnreadableReceipt):
+            extract_fields("Example Cafe\nDate: 05-Dec-2026\nGrand Total (%) 500.00")
+
+    def test_conflicting_split_tax_is_rejected(self):
+        with self.assertRaises(UnreadableReceipt):
+            extract_fields("Example Cafe\nTAX INVOICE\nDate: 05-Dec-2026\nCGST @ 2.5% 12.50\nSGST @ 2.5% 12.50\nTotal tax INR 30.00\nGrand Total (%) 525.00")

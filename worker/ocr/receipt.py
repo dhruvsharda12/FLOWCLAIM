@@ -35,7 +35,7 @@ def unique(values):
 
 # Read amounts on rows that match the requested receipt labels.
 def money_rows(lines, labels, layout_artifacts=False):
-    currency = rf"(?:{INR}|[%#])" if layout_artifacts else rf"(?:{INR})"
+    currency = rf"(?:{INR}|\(\s*(?:{INR}|[%#])\s*\)|[%#])" if layout_artifacts else rf"(?:{INR}|\(\s*(?:{INR})\s*\))"
     ending = r"\s*(?:FF)?[=|~.\-—\s]*" if layout_artifacts else r"\s*"
     anchor = r"(?:^|[|‘’\x22—])\s*" if layout_artifacts else r"^"
     pattern = re.compile(
@@ -65,7 +65,16 @@ def transaction_date(lines, rail_ticket=False):
         re.I,
     )
     for line in lines:
-        match = pattern.match(line)
+        # Ordinary receipts may place the invoice number and date on one row.
+        # Only permit a known bill/invoice/receipt identifier prefix, not any
+        # arbitrary date such as a due date or a boarding date.
+        candidate = re.sub(r"^[|‘’\x22—\s]+", "", line)
+        if not rail_ticket:
+            candidate = re.sub(
+                r"^(?:bill|invoice|receipt)\s*(?:no\.?|number|#)\s*[:=]?\s*\S+\s+(?:[|]\s*)?(?=(?:(?:invoice|receipt|transaction|purchase|bill)\s+)?date\b)",
+                "", candidate, flags=re.I,
+            )
+        match = pattern.match(candidate)
         if match:
             parts = re.split(r"[-/. ]+", match[1])
             year, month, day = parts if len(parts[0]) == 4 else reversed(parts)
@@ -114,6 +123,15 @@ def extract_fields(text):
     total = money_rows(lines, r"grand total|invoice total|total amount(?: paid| payable)?|total paid|amount paid|total payable|net payable|total", indian_layout)
     subtotal = money_rows(lines, r"sub\s*total|taxable amount")
     tax = money_rows(lines, r"total (?:tax|gst)|tax total|tax|gst")
+    if gst_invoice:
+        # Sum distinct printed GST components only when both are present.
+        cgst = money_rows(lines, r"CGST(?:\s*@\s*\d+(?:\.\d+)?\s*%)?", True)
+        sgst = money_rows(lines, r"SGST(?:\s*@\s*\d+(?:\.\d+)?\s*%)?", True)
+        if cgst is not None and sgst is not None:
+            components = cgst + sgst
+            if tax is not None and tax != components:
+                raise UnreadableReceipt("Conflicting receipt tax totals")
+            tax = components
     merchant = "IRCTC" if rail_ticket else merchant_name(lines)
     purchased = transaction_date(lines, rail_ticket)
     if not merchant or not purchased or total is None:
