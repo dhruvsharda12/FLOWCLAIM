@@ -111,6 +111,8 @@ async function bootstrap() {
 
   worker.on('error', err => console.error('Worker connection error:',err.message));
   await worker.waitUntilReady();
+  process.send?.({type:"worker-ready",ready:true});
+  const heartbeat=setInterval(()=>process.send?.({type:"worker-heartbeat",ready:redisConnection.status==="ready"&&worker.isRunning()}),15000);heartbeat.unref();
   const reconcileTimer=setInterval(()=>reconciliationService.reconcile().catch(e=>console.error('Reconciliation:',e.message)),60000);
   reconcileTimer.unref();
   worker.on('completed', (job) => {
@@ -137,7 +139,7 @@ async function bootstrap() {
   // Stop taking jobs and release connections before the process exits.
   const shutdown = async (signal) => {
     console.log(`[FlowClaim Worker] Received ${signal}. Shutting down gracefully...`);
-    clearInterval(reconcileTimer);
+    clearInterval(reconcileTimer);clearInterval(heartbeat);
     await worker.close();
     if (redisConnection) redisConnection.disconnect();
     await pool.end();

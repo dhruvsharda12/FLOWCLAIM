@@ -1,4 +1,6 @@
 import app from "./app.js";
+import { startEmbeddedWorker, stopEmbeddedWorker } from "./services/embeddedWorker.js";
+import { runDeploymentChecks } from "./services/deploymentChecks.js";
 import env from "./config/env.js";
 import connectMongoDB from "./config/mongodb.js";
 import pool from "./config/postgresql.js";
@@ -74,7 +76,19 @@ async function start() {
     }
   }, 30000);
   timer.unref();
-  app.listen(env.PORT, env.BIND_HOST, () => console.log("FlowClaim API listening on " + env.PORT));
+  const httpServer=app.listen(env.PORT, env.BIND_HOST, () => {
+    console.log("FlowClaim API listening on " + env.PORT);
+    if(process.env.FLOWCLAIM_EMBED_WORKER==="1")startEmbeddedWorker(env.PORT);
+    if(process.env.FLOWCLAIM_DEPLOY_CHECKS==="1")runDeploymentChecks(env.PORT).catch(e=>console.error("Deployment smoke check failed:",e.message));
+  });
+  let shuttingDown=false;
+  async function shutdown(){
+    if(shuttingDown)return;shuttingDown=true;clearInterval(timer);
+    await stopEmbeddedWorker();
+    httpServer.close(()=>process.exit(0));
+    setTimeout(()=>process.exit(0),5000).unref();
+  }
+  process.once("SIGTERM",shutdown);process.once("SIGINT",shutdown);
 }
 start().catch(err => {
   console.error("Startup failed:", err.message);
