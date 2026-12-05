@@ -14,7 +14,9 @@ export function AdminDashboard() {
     [busy, setBusy] = useState(true),
     [editing, setEditing] = useState(null),
     [saving, setSaving] = useState(false),
-    [policyText, setPolicyText] = useState("");
+    [policyText, setPolicyText] = useState(""),
+    [managers,setManagers]=useState([]),
+    [managerListError,setManagerListError]=useState("");
   // Refresh the data for the admin workspace.
   const load = useCallback(signal => {
     const request = tab === "users" ? adminApi.getUsers({
@@ -50,6 +52,20 @@ export function AdminDashboard() {
     window.addEventListener("focus",onFocus);
     return()=>window.removeEventListener("focus",onFocus);
   },[tab,editing,saving,load]);
+  const editingId=editing?.id;
+  useEffect(()=>{
+    if(!editingId)return;
+    let active=true;setManagers([]);setManagerListError("");
+    (async()=>{try{
+      const first=await adminApi.getUsers({role:"manager",state:"active",pageSize:100,page:1});
+      const all=[...first.items];
+      for(let p=2;p<=Math.ceil(first.total/100);p++){
+        const next=await adminApi.getUsers({role:"manager",state:"active",pageSize:100,page:p});all.push(...next.items);
+      }
+      if(active)setManagers(all);
+    }catch(e){if(active)setManagerListError("Unable to load managers: "+e.message);}})();
+    return()=>{active=false;};
+  },[editingId]);
   // Open the selected editor with the current values.
   const showEditor = useCallback(dialog => {
     if (dialog && !dialog.open) dialog.showModal();
@@ -216,10 +232,13 @@ export function AdminDashboard() {
                 {r}
               </option>)}
             </select></label>
-            <label>Assigned manager employee ID<input type="text" maxLength={64} value={editing.managerId ?? ""} onChange={e => setEditing({
-              ...editing,
-              managerId: e.target.value
-            })} /></label>
+            <label>Assigned manager<select value={editing.managerId??""} onChange={e=>setEditing({...editing,managerId:e.target.value})}>
+              <option value="">No manager assigned</option>
+              {editing.managerId&&!managers.some(m=>m.employeeId===editing.managerId)&&<option value={editing.managerId}>{editing.managerId} (current assignment)</option>}
+              {managers.filter(m=>m.id!==editing.id).map(m=><option key={m.id} value={m.employeeId}>{m.name} · {m.email} · {m.employeeId}</option>)}
+            </select></label>
+            <small>Assign an active manager to this employee so their submitted claims appear in that manager's workspace.</small>
+            {managerListError&&<p role="alert">{managerListError}</p>}
             <label>Account state<select value={String(editing.active)} onChange={e => setEditing({
               ...editing,
               active: e.target.value === "true"

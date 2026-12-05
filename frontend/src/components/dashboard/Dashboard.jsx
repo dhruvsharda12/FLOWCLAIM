@@ -36,6 +36,8 @@ export default function Dashboard() {
   const { user, role } = useAuth();
   const manager = role === "manager";
   const [claims, setClaims] = useState([]);
+  const [managerScope,setManagerScope]=useState("all");
+  const [assignedCount,setAssignedCount]=useState(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   // Search and status filters work on the list already loaded.
@@ -55,12 +57,13 @@ export default function Dashboard() {
     const { signal } = controller;
     try {
       // Use the endpoint for the signed-in workspace.
-      const result = await apiRequest(manager ? "/manager/claims" : "/claims/my", {
+      const result = await apiRequest(manager ? "/manager/claims?scope="+managerScope : "/claims/my", {
         signal,
         cache: "no-store"
       });
       if (signal.aborted) return;
       setClaims(result.claims);
+      if(manager)setAssignedCount(result.assignedEmployeeCount??null);
       setFilter(currentFilter => result.claims.some(claim => claim.status === currentFilter) ? currentFilter : "ALL");
       setError("");
     } catch (error) {
@@ -71,7 +74,7 @@ export default function Dashboard() {
         setBusy(false);
       }
     }
-  }, [manager]);
+  }, [manager,managerScope]);
   useEffect(() => {
     // Poll for worker updates and refresh when the tab gets focus.
     const initialLoad = setTimeout(load, 0);
@@ -128,10 +131,10 @@ export default function Dashboard() {
         <div>
           <span className="fc-eyebrow">WORKSPACE / {manager ? "REVIEW" : "EXPENSES"}</span>
           <h1>
-            {manager ? "Review queue" : "Expense overview"}
+            {manager ? "Manager claims" : "Expense overview"}
           </h1>
           <p>
-            {manager ? "Inspect evidence and resolve assigned exceptions." : "Welcome, " + (user?.name || "employee") + ". Submit receipts and track verification from intake to financial commitment."}
+            {manager ? "Track submitted claims from assigned employees, including automatic decisions, and review exceptions." : "Welcome, " + (user?.name || "employee") + ". Submit receipts and track verification from intake to financial commitment."}
           </p>
         </div>
         <div className="fc-work-actions">
@@ -160,10 +163,11 @@ export default function Dashboard() {
       <section className="fc-work-panel"><div className="fc-panel-head">
         <div>
           <h2>
-            {manager ? "Assigned exceptions" : "Your claims"}
+            {manager ? managerScope==="all"?"All submitted claims":"Assigned exceptions" : "Your claims"}
           </h2>
         </div>
         <div className="fc-work-actions">
+          {manager&&<select aria-label="Manager claim view" value={managerScope} onChange={e=>{setBusy(true);setFilter("ALL");setSelectedClaimId(null);setManagerScope(e.target.value);}}><option value="all">All submitted claims</option><option value="review">Needs review only</option></select>}
           <label className="fc-search">
             <Search size={16} />
             <input aria-label="Search claims" placeholder="Search claims" value={search} onChange={e => setSearch(e.target.value)} />
@@ -176,6 +180,8 @@ export default function Dashboard() {
           </select>
         </div>
       </div>
+        {manager&&assignedCount===0&&<p role="status" style={{padding:"0 20px"}}>No active employees are assigned to you. Ask an administrator to assign employees to your manager account.</p>}
+        {manager&&assignedCount>0&&<p style={{padding:"0 20px"}}>{assignedCount} assigned employee{assignedCount===1?"":"s"} · Showing up to 200 most recently updated claims.</p>}
         {error && <p className="fc-work-error" role="alert">
           {error}
         </p>}
@@ -185,7 +191,7 @@ export default function Dashboard() {
             {search || filter !== "ALL" ? "No matching claims" : "No claims to display"}
           </h3>
           <p>
-            {search || filter !== "ALL" ? "Change your search or status filter." : manager ? "Assigned exceptions will appear here." : "Submit a receipt to begin verification."}
+            {search || filter !== "ALL" ? "Change your search or status filter." : manager ? (managerScope==="review"?"No assigned claims currently require review. Switch to All submitted claims to see processing and completed claims.":"Submitted claims from assigned employees will appear here. Drafts are not included.") : "Submit a receipt to begin verification."}
           </p>
         </div> : <div className="fc-table-scroll">
           <table className="fc-work-table">

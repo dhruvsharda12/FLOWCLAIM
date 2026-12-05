@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { managerClaimFilter } from "./claim-scope.js";
 import { z } from "zod";
 import Claim from "../claims/claim.model.js";
 import pool from "../../config/postgresql.js";
@@ -20,8 +21,8 @@ async function getAssignedEmployeeIds(managerId) {
 // Read-only model validation. No model result can mutate a claim, override policy, or commit a budget.
 router.get("/model/claims", async (req,res)=>{
   const ids=await getAssignedEmployeeIds(req.user.employeeId);
-  const claims=await Claim.find({employeeId:{$in:ids}}).select("claimId category status amountMinor updatedAt").sort({updatedAt:-1}).limit(100).lean();
-  res.json({claims});
+  const claims=await Claim.find(managerClaimFilter(ids,"all")).select("claimId employeeId category status amountMinor updatedAt").sort({updatedAt:-1}).limit(100).lean();
+  res.json({claims,assignedEmployeeCount:ids.length});
 });
 router.get("/model/status", (_req,res)=>res.json(getModelStatus()));
 router.post("/model/test",modelLimit,async (_req,res)=>{
@@ -31,7 +32,7 @@ router.post("/model/test",modelLimit,async (_req,res)=>{
 });
 router.post("/model/claims/:id",modelLimit,async (req,res)=>{
   const ids=await getAssignedEmployeeIds(req.user.employeeId);
-  const claim=await Claim.findOne({claimId:req.params.id,employeeId:{$in:ids}}).select("claimId status revision stageResults").lean();
+  const claim=await Claim.findOne({...managerClaimFilter(ids,"all"),claimId:req.params.id}).select("claimId status revision stageResults").lean();
   if(!claim)return res.status(404).json({message:"Assigned claim not found"});
   const facts=normalizeClaim(claim);
   if(process.env.PREMISE_NATIVE_ENABLED!=="1")return res.json({claimId:claim.claimId,status:claim.status,revision:claim.revision||0,...compareCompatibility(facts),checkedAt:new Date().toISOString()});
@@ -43,19 +44,12 @@ router.post("/model/claims/:id",modelLimit,async (req,res)=>{
 // List claims that need attention from this manager.
 router.get("/claims", async (req, res) => {
   const ids = await getAssignedEmployeeIds(req.user.employeeId);
-  const claims = await Claim.find({
-    employeeId: {
-      $in: ids
-    },
-    status: {
-      $in: ["NEEDS_REVIEW", "POSSIBLE_DUPLICATE", "NEEDS_CORRECTION"]
-    }
-  }).sort({
+  const scope = req.query.scope === "all" ? "all" : "review";
+  res.set("Cache-Control", "private, no-store");
+  const claims = await Claim.find(managerClaimFilter(ids,scope)).sort({
     updatedAt: -1
   }).limit(200).lean();
-  res.json({
-    claims
-  });
+  res.json({claims,scope,assignedEmployeeCount:ids.length,limit:200});
 });
 // Record the manager’s decision before handing it to the worker.
 router.post("/claims/:id/decision", async (req, res) => {

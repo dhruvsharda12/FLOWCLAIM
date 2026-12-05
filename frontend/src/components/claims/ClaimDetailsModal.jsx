@@ -22,6 +22,7 @@ export default function ClaimDetailsModal({
   const duplicateLabel = exact ? "Exact duplicate" : suspected ? "Possible duplicate" : verification?.verdict === "NOT_DUPLICATE" ? "No duplicate found" : "Pending";
   const receipt = s.extraction?.ok ? s.extraction.data : null;
   const needsCorrection = claim.status === "NEEDS_CORRECTION";
+  const canReview = ["NEEDS_REVIEW","POSSIBLE_DUPLICATE","NEEDS_CORRECTION"].includes(claim.status) && !claim.managerDecision;
   const canApproveMismatch = needsCorrection && receipt?.currency === claim.currency && claim.transitions?.at(-1)?.reason === "Receipt amount, currency or date differs from claim";
   const latestFailure = claim.failures?.at(-1);
   const financialStatus = s.financial?.status;
@@ -188,7 +189,8 @@ export default function ClaimDetailsModal({
       </p>}
       {manager && needsCorrection && !canApproveMismatch && <p role="status">The employee must correct the receipt evidence and resubmit.</p>}
       {manager && canApproveMismatch && <p role="status">Emergency approval accepts the submitted amount and expense date. The claim still goes through duplicate, policy, and budget checks.</p>}
-      {manager && (!needsCorrection || canApproveMismatch) && <form onSubmit={e => e.preventDefault()}>
+      {manager && !canReview && <p role="status">Read-only claim evidence. No manual decision is available in this state.</p>}
+      {manager && canReview && (!needsCorrection || canApproveMismatch) && <form onSubmit={e => e.preventDefault()}>
         <label>Review justification
           <textarea aria-describedby="review-justification-help" minLength={5} maxLength={1000} value={reason} onChange={e => setReason(e.target.value)} />
         </label>
