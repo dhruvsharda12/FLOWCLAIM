@@ -123,3 +123,50 @@ export async function runSuite(){
   const cases=CASES.map((c,i)=>({name:c.name,expected:c.expected,native:actual[i],reference:reference(c.facts),pass:actual[i]===c.expected&&reference(c.facts)===c.expected}));
   return {modelVersion:MODEL_VERSION,engine:"PREMISE_NATIVE",mode:"READ_ONLY_SHADOW",durationMs:Date.now()-start,passed:cases.filter(c=>c.pass).length,total:cases.length,cases};
 }
+
+// Restricted evaluator for the fixed Premise model's expression subset. Not the
+// SubThought runtime: only function, if/else, =, /=, or, integers and strings.
+// No source from requests, IO, arbitrary calls, agents or mutable state.
+function compileFixedModel(source){
+  const tokens=source.match(/"[^"\\]*"|[(){}]|[^\s(){}"]+/g)||[];
+  let pos=0;
+  function parse(depth=0){
+    if(depth>32||pos>=tokens.length)throw Error("Invalid model syntax");
+    const t=tokens[pos++];
+    if(t==="("||t==="{"){
+      const close=t==="("?")":"}", items=[];
+      while(tokens[pos]!==close){if(pos>=tokens.length)throw Error("Unclosed model expression");items.push(parse(depth+1))}
+      pos++;return items;
+    }
+    if(t===")"||t==="}")throw Error("Unexpected model delimiter");
+    return t;
+  }
+  const ast=parse();
+  if(pos!==tokens.length||ast.length!==4||ast[0]!=="function"||ast[1]!=="fcEvaluate"||!Array.isArray(ast[2])||ast[2].length!==FIELDS.length||new Set(ast[2]).size!==FIELDS.length)throw Error("Invalid model definition");
+  function evalNode(node,env){
+    if(typeof node==="string"){
+      if(/^"FCMODEL_[A-Z_]+"$/.test(node))return node.slice(9,-1);
+      if(/^\d+$/.test(node))return Number(node);
+      if(Object.hasOwn(env,node))return env[node];
+      throw Error("Unsupported model token");
+    }
+    const [op,...args]=node;
+    if(op==="if"&&args.length===4&&args[2]==="else")return evalNode(evalNode(args[0],env)?args[1]:args[3],env);
+    if(op==="or"&&args.length>0)return args.some(a=>evalNode(a,env)===true);
+    if((op==="="||op==="/=")&&args.length===2){const same=evalNode(args[0],env)===evalNode(args[1],env);return op==="="?same:!same;}
+    throw Error("Unsupported model operator");
+  }
+  return values=>evalNode(ast[3],Object.fromEntries(ast[2].map((key,i)=>[key,values[i]])));
+}
+const evaluateFixed=compileFixedModel(NATIVE_MODEL);
+export function compatibility(facts){return evaluateFixed(encodeEvidence(facts));}
+export const COMPAT_ENGINE="PREMISE_SUBSET_JS";
+export function runCompatibilitySuite(){
+  const start=Date.now();
+  const cases=CASES.map(c=>{const result=compatibility(c.facts),comparison=reference(c.facts);return {name:c.name,expected:c.expected,result,reference:comparison,pass:result===c.expected&&comparison===c.expected}});
+  return {modelVersion:MODEL_VERSION,engine:COMPAT_ENGINE,nativeVerified:false,mode:"READ_ONLY_SHADOW",durationMs:Date.now()-start,passed:cases.filter(c=>c.pass).length,total:cases.length,cases};
+}
+export function compareCompatibility(facts){
+  const result=compatibility(facts),expected=reference(facts);
+  return {modelVersion:MODEL_VERSION,engine:COMPAT_ENGINE,nativeVerified:false,mode:"READ_ONLY_SHADOW",facts,result,reference:expected,match:result===expected};
+}
