@@ -5,6 +5,9 @@ import pool from "../../config/postgresql.js";
 import auth from "../../middleware/authMiddleware.js";
 import role from "../../middleware/roleMiddleware.js";
 import { enqueueManagerApproval, enqueueClaim } from "../../integrations/bullmq/queue.js";
+import { createRateLimiter } from "../../middleware/rateLimiter.js";
+import { MODEL_VERSION, normalizeClaim, reference, runNative, runSuite } from "./premise-model.js";
+const modelLimit=createRateLimiter({windowMs:60000,max:6,keyPrefix:"rl:premise-model",message:"Model test limit reached; retry in one minute."});
 const router = Router();
 router.use(auth, role("manager"));
 // Only active employees assigned to this manager enter their queue.
@@ -14,6 +17,26 @@ async function getAssignedEmployeeIds(managerId) {
   } = await pool.query("SELECT employee_id FROM users WHERE manager_employee_id=$1 AND is_active=true AND role='employee'", [managerId]);
   return rows.map(r => r.employee_id);
 }
+// Read-only model validation. No model result can mutate a claim, override policy, or commit a budget.
+router.get("/model/claims", async (req,res)=>{
+  const ids=await getAssignedEmployeeIds(req.user.employeeId);
+  const claims=await Claim.find({employeeId:{$in:ids}}).select("claimId category status amountMinor updatedAt").sort({updatedAt:-1}).limit(100).lean();
+  res.json({claims});
+});
+router.post("/model/test",modelLimit,async (_req,res)=>{
+  try { res.json(await runSuite()); }
+  catch(e){console.warn("Native Premise suite failed:",e.code||e.message);res.status(503).json({message:"Native Premise execution unavailable or busy. No simulated result was returned.",modelVersion:MODEL_VERSION});}
+});
+router.post("/model/claims/:id",modelLimit,async (req,res)=>{
+  const ids=await getAssignedEmployeeIds(req.user.employeeId);
+  const claim=await Claim.findOne({claimId:req.params.id,employeeId:{$in:ids}}).select("claimId status revision stageResults").lean();
+  if(!claim)return res.status(404).json({message:"Assigned claim not found"});
+  const facts=normalizeClaim(claim);
+  try {
+    const [native]=await runNative([facts]), expected=reference(facts);
+    res.json({claimId:claim.claimId,status:claim.status,revision:claim.revision||0,modelVersion:MODEL_VERSION,engine:"PREMISE_NATIVE",mode:"READ_ONLY_SHADOW",facts,native,reference:expected,match:native===expected,checkedAt:new Date().toISOString()});
+  }catch(e){console.warn("Native Premise claim check failed:",e.code||e.message);res.status(503).json({message:"Native Premise execution unavailable or busy. No simulated result was returned."});}
+});
 // List claims that need attention from this manager.
 router.get("/claims", async (req, res) => {
   const ids = await getAssignedEmployeeIds(req.user.employeeId);

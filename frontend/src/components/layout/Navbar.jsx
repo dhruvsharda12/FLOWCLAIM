@@ -23,6 +23,7 @@ export default function Navbar() {
       <NavLink to={home}>
         {label}
       </NavLink>
+      {role === "manager" && <NavLink to="/manager/model">Model assurance</NavLink>}
     </nav>
     <div className="fc-work-account">
       <span className="fc-avatar">

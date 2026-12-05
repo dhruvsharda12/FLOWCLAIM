@@ -9,6 +9,7 @@ import ResetPassword from "./components/ResetPassword";
 import Dashboard from "./components/dashboard/Dashboard";
 import FinanceDashboard from "./pages/FinanceDashboard/index.jsx";
 import AdminDashboard from "./pages/AdminDashboard/index.jsx";
+import ModelDashboard from "./pages/ModelDashboard/index.jsx";
 // Check the session and role before rendering a workspace.
 function Protected({
   roles,
@@ -64,6 +65,7 @@ export default function App() {
         <Route path="/manager" element={<Protected roles={["manager"]}>
           <Dashboard />
         </Protected>} />
+        <Route path="/manager/model" element={<Protected roles={["manager"]}><ModelDashboard /></Protected>} />
         <Route path="/finance/*" element={<Protected roles={["finance_manager"]}>
           <FinanceDashboard />
         </Protected>} />
