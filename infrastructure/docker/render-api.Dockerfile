@@ -30,7 +30,7 @@ RUN find /opt/flowclaim-premise/Providers -name '*.runtimeconfig.json' -exec cat
     && rm -rf /var/lib/apt/lists/*
 COPY infrastructure/docker/premise-LICENSE.md /opt/flowclaim-premise/LICENSE.md
 
-RUN sed -i 's/win-x64/linux-x64/g' /opt/flowclaim-premise/Premise/cfg/Premise.daicho && mkdir -p /opt/flowclaim-premise/bundle && chown node:node /opt/flowclaim-premise/bundle
+RUN sed -i -e 's/win-x64/linux-x64/g' -e 's/^\([[:space:]]*:Logging[[:space:]]*\)yes[[:space:]]*$/\1no/' /opt/flowclaim-premise/Premise/cfg/Premise.daicho && mkdir -p /opt/flowclaim-premise/bundle && chown node:node /opt/flowclaim-premise/bundle
 WORKDIR /app
 COPY packages ./packages
 COPY backend2/package*.json ./backend2/
