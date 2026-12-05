@@ -13,6 +13,8 @@ export const adminApi = {
       page: String(params.page || 1),
       pageSize: String(params.pageSize || 20),
       ...(params.role ? { role: params.role } : {}),
+      ...(params.search ? { search: params.search } : {}),
+      ...(params.state && params.state !== "all" ? { state: params.state } : {}),
     });
     return request(`/users?${qs}`);
   },

@@ -6,17 +6,23 @@ import { adminApi } from "../../services/adminApi.js";
 export function AdminDashboard() {
   const [tab, setTab] = useState("users"),
     [page, setPage] = useState(1),
+    [draftSearch,setDraftSearch]=useState(""),
+    [search,setSearch]=useState(""),
+    [accountState,setAccountState]=useState("all"),
     [data, setData] = useState(null),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(true),
     [editing, setEditing] = useState(null),
     [saving, setSaving] = useState(false),
-    [policyText, setPolicyText] = useState("");
+    [policyText, setPolicyText] = useState(""),
+    [managers,setManagers]=useState([]),
+    [managerListError,setManagerListError]=useState("");
   // Refresh the data for the admin workspace.
   const load = useCallback(signal => {
     const request = tab === "users" ? adminApi.getUsers({
       page,
-      pageSize: 20
+      pageSize: 20,
+      search, state:accountState
     }) : tab === "processing" ? adminApi.getProcessingStats() : tab === "policies" ? adminApi.getActivePolicy() : adminApi.getSystemHealth();
     return request.then(result => {
       if (signal?.aborted) return;
@@ -33,12 +39,33 @@ export function AdminDashboard() {
     }).finally(() => {
       if (!signal?.aborted) setBusy(false);
     });
-  }, [tab, page]);
+  }, [tab, page, search, accountState]);
   useEffect(() => {
     const controller = new AbortController();
     void load(controller.signal);
     return () => controller.abort();
   }, [load]);
+  // Reload the account list when returning from a registration in another tab.
+  useEffect(()=>{
+    if(tab!=="users"||editing||saving)return;
+    const onFocus=()=>{void load();};
+    window.addEventListener("focus",onFocus);
+    return()=>window.removeEventListener("focus",onFocus);
+  },[tab,editing,saving,load]);
+  const editingId=editing?.id;
+  useEffect(()=>{
+    if(!editingId)return;
+    let active=true;setManagers([]);setManagerListError("");
+    (async()=>{try{
+      const first=await adminApi.getUsers({role:"manager",state:"active",pageSize:100,page:1});
+      const all=[...first.items];
+      for(let p=2;p<=Math.ceil(first.total/100);p++){
+        const next=await adminApi.getUsers({role:"manager",state:"active",pageSize:100,page:p});all.push(...next.items);
+      }
+      if(active)setManagers(all);
+    }catch(e){if(active)setManagerListError("Unable to load managers: "+e.message);}})();
+    return()=>{active=false;};
+  },[editingId]);
   // Open the selected editor with the current values.
   const showEditor = useCallback(dialog => {
     if (dialog && !dialog.open) dialog.showModal();
@@ -116,6 +143,16 @@ export function AdminDashboard() {
             {t === "users" ? "Users & roles" : t === "processing" ? "Processing queue" : t === "policies" ? "Expense policies" : "System health"}
           </button>)}
         </div>
+        {tab === "users" && <div style={{padding:"16px 20px"}}>
+          <p>New registrations appear first. Inactive accounts must be activated by an administrator before sign-in.</p>
+          <form onSubmit={e=>{e.preventDefault();const value=draftSearch.trim();if(value===search&&page===1){void refresh();return;}setBusy(true);setPage(1);setSearch(value);}} style={{display:"flex",gap:10,flexWrap:"wrap",alignItems:"end"}}>
+            <label style={{flex:"1 1 240px"}}>Find user<input className="fc-input" type="search" value={draftSearch} maxLength={255} onChange={e=>setDraftSearch(e.target.value)} placeholder="Email, name or employee ID" /></label>
+            <label>Account state<select className="fc-input" value={accountState} onChange={e=>{setBusy(true);setPage(1);setAccountState(e.target.value);}}><option value="all">All accounts</option><option value="inactive">Inactive / awaiting activation</option><option value="active">Active</option></select></label>
+            <button type="submit" className="fc-btn fc-btn-primary">Search</button>
+            <button type="button" className="fc-btn fc-btn-secondary" onClick={()=>{setDraftSearch("");if(!search&&accountState==="all"&&page===1){void refresh();return;}setBusy(true);setSearch("");setAccountState("all");setPage(1);}}>Clear</button>
+          </form>
+          {!busy&&data?.items&&<p role="status">{data.total} matching account{data.total===1?"":"s"}</p>}
+        </div>}
         {error && !editing && <p className="fc-work-error" role="alert">
           {error}
         </p>}
@@ -132,6 +169,7 @@ export function AdminDashboard() {
               </tr>
             </thead>
             <tbody>
+              {data.items.length===0&&<tr><td colSpan={6}>No matching accounts. Check the email or clear the filters.</td></tr>}
               {data.items.map(u => <tr key={u.id}>
                 <td>
                   <strong>
@@ -164,7 +202,7 @@ export function AdminDashboard() {
                     setEditing({
                       ...u
                     });
-                  }}>Edit</button>
+                  }}>{u.active?"Edit":"Review / activate"}</button>
                 </td>
               </tr>)}
             </tbody>
@@ -194,10 +232,13 @@ export function AdminDashboard() {
                 {r}
               </option>)}
             </select></label>
-            <label>Assigned manager employee ID<input type="text" maxLength={64} value={editing.managerId ?? ""} onChange={e => setEditing({
-              ...editing,
-              managerId: e.target.value
-            })} /></label>
+            <label>Assigned manager<select value={editing.managerId??""} onChange={e=>setEditing({...editing,managerId:e.target.value})}>
+              <option value="">No manager assigned</option>
+              {editing.managerId&&!managers.some(m=>m.employeeId===editing.managerId)&&<option value={editing.managerId}>{editing.managerId} (current assignment)</option>}
+              {managers.filter(m=>m.id!==editing.id).map(m=><option key={m.id} value={m.employeeId}>{m.name} · {m.email} · {m.employeeId}</option>)}
+            </select></label>
+            <small>Assign an active manager to this employee so their submitted claims appear in that manager's workspace.</small>
+            {managerListError&&<p role="alert">{managerListError}</p>}
             <label>Account state<select value={String(editing.active)} onChange={e => setEditing({
               ...editing,
               active: e.target.value === "true"

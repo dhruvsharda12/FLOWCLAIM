@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Router } from "express";
+import { buildUserListQuery } from "./user-list.js";
 import { z } from "zod";
 import pool from "../../config/postgresql.js";
 import auth from "../../middleware/authMiddleware.js";
@@ -11,20 +12,15 @@ import { getActivePolicy, publishPolicy } from "../policies/policy.service.js";
 const router = Router();
 router.use(auth, role("admin"));
 const columns = "id, full_name AS name, email, employee_id AS \"employeeId\", department, role, is_active AS active, manager_employee_id AS \"managerId\"";
-// List staff accounts for the admin user table.
+// Search and filter all staff accounts, including inactive registrations.
 router.get("/users", async (req, res) => {
-  const page = Math.max(1, Math.min(100000, Math.floor(Number(req.query.page) || 1))),
-    pageSize = Math.max(1, Math.min(100, Math.floor(Number(req.query.pageSize) || 20)));
-  const {
-    rows
-  } = await pool.query("SELECT " + columns + " FROM users ORDER BY id LIMIT $1 OFFSET $2", [pageSize, (page - 1) * pageSize]);
-  const count = await pool.query("SELECT count(*) FROM users");
-  res.json({
-    items: rows,
-    page,
-    pageSize,
-    total: Number(count.rows[0].count)
-  });
+  const query = buildUserListQuery(req.query);
+  res.set("Cache-Control", "private, no-store");
+  const [list, count] = await Promise.all([
+    pool.query("SELECT " + columns + " FROM users" + query.where + " ORDER BY id DESC LIMIT $" + (query.params.length+1) + " OFFSET $" + (query.params.length+2), [...query.params,query.pageSize,(query.page-1)*query.pageSize]),
+    pool.query("SELECT count(*) FROM users" + query.where,query.params)
+  ]);
+  res.json({items:list.rows,page:query.page,pageSize:query.pageSize,total:Number(count.rows[0].count)});
 });
 // Update account access, role or manager assignment.
 router.patch("/users/:id", async (req, res) => {

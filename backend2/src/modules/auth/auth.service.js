@@ -39,10 +39,6 @@ export const loginUser = async ({ email, password }) => {
     throw new Error("INVALID_CREDENTIALS");
   }
 
-  if (!user.is_active) {
-    throw new Error("ACCOUNT_INACTIVE");
-  }
-
   const isPasswordValid = await bcrypt.compare(
     password,
     user.password_hash
@@ -50,6 +46,10 @@ export const loginUser = async ({ email, password }) => {
 
   if (!isPasswordValid) {
     throw new Error("INVALID_CREDENTIALS");
+  }
+
+  if (!user.is_active) {
+    throw new Error("ACCOUNT_INACTIVE");
   }
 
   const token = jwt.sign(

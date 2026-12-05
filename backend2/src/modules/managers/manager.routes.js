@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { managerClaimFilter } from "./claim-scope.js";
 import { z } from "zod";
 import Claim from "../claims/claim.model.js";
 import pool from "../../config/postgresql.js";
@@ -6,7 +7,7 @@ import auth from "../../middleware/authMiddleware.js";
 import role from "../../middleware/roleMiddleware.js";
 import { enqueueManagerApproval, enqueueClaim } from "../../integrations/bullmq/queue.js";
 import { createRateLimiter } from "../../middleware/rateLimiter.js";
-import { MODEL_VERSION, normalizeClaim, reference, runNative, runSuite, runCompatibilitySuite, compareCompatibility, COMPAT_ENGINE } from "./premise-model.js";
+import { MODEL_VERSION, normalizeClaim, reference, runNative, runSuite, runCompatibilitySuite, compareCompatibility, getModelStatus } from "./premise-model.js";
 const modelLimit=createRateLimiter({windowMs:60000,max:6,keyPrefix:"rl:premise-model",message:"Model test limit reached; retry in one minute."});
 const router = Router();
 router.use(auth, role("manager"));
@@ -20,10 +21,10 @@ async function getAssignedEmployeeIds(managerId) {
 // Read-only model validation. No model result can mutate a claim, override policy, or commit a budget.
 router.get("/model/claims", async (req,res)=>{
   const ids=await getAssignedEmployeeIds(req.user.employeeId);
-  const claims=await Claim.find({employeeId:{$in:ids}}).select("claimId category status amountMinor updatedAt").sort({updatedAt:-1}).limit(100).lean();
-  res.json({claims});
+  const claims=await Claim.find(managerClaimFilter(ids,"all")).select("claimId employeeId category status amountMinor updatedAt").sort({updatedAt:-1}).limit(100).lean();
+  res.json({claims,assignedEmployeeCount:ids.length});
 });
-router.get("/model/status", (_req,res)=>res.json({modelVersion:MODEL_VERSION,engine:COMPAT_ENGINE,nativeVerified:false,nativeEnabled:process.env.PREMISE_NATIVE_ENABLED==="1",mode:"READ_ONLY_SHADOW"}));
+router.get("/model/status", (_req,res)=>res.json(getModelStatus()));
 router.post("/model/test",modelLimit,async (_req,res)=>{
   if(process.env.PREMISE_NATIVE_ENABLED!=="1")return res.json(runCompatibilitySuite());
   try { res.json(await runSuite()); }
@@ -31,31 +32,24 @@ router.post("/model/test",modelLimit,async (_req,res)=>{
 });
 router.post("/model/claims/:id",modelLimit,async (req,res)=>{
   const ids=await getAssignedEmployeeIds(req.user.employeeId);
-  const claim=await Claim.findOne({claimId:req.params.id,employeeId:{$in:ids}}).select("claimId status revision stageResults").lean();
+  const claim=await Claim.findOne({...managerClaimFilter(ids,"all"),claimId:req.params.id}).select("claimId status revision stageResults").lean();
   if(!claim)return res.status(404).json({message:"Assigned claim not found"});
   const facts=normalizeClaim(claim);
   if(process.env.PREMISE_NATIVE_ENABLED!=="1")return res.json({claimId:claim.claimId,status:claim.status,revision:claim.revision||0,...compareCompatibility(facts),checkedAt:new Date().toISOString()});
   try {
     const [native]=await runNative([facts]), expected=reference(facts);
-    res.json({claimId:claim.claimId,status:claim.status,revision:claim.revision||0,modelVersion:MODEL_VERSION,engine:"PREMISE_NATIVE",mode:"READ_ONLY_SHADOW",facts,native,reference:expected,match:native===expected,checkedAt:new Date().toISOString()});
+    res.json({claimId:claim.claimId,status:claim.status,revision:claim.revision||0,modelVersion:MODEL_VERSION,engine:"PREMISE_NATIVE",nativeExecuted:true,mode:"READ_ONLY_SHADOW",facts,native,reference:expected,match:native===expected,checkedAt:new Date().toISOString()});
   }catch(e){console.warn("Native Premise claim check failed:",e.code||e.message);res.status(503).json({message:"Native Premise execution unavailable or busy. No simulated result was returned."});}
 });
 // List claims that need attention from this manager.
 router.get("/claims", async (req, res) => {
   const ids = await getAssignedEmployeeIds(req.user.employeeId);
-  const claims = await Claim.find({
-    employeeId: {
-      $in: ids
-    },
-    status: {
-      $in: ["NEEDS_REVIEW", "POSSIBLE_DUPLICATE", "NEEDS_CORRECTION"]
-    }
-  }).sort({
+  const scope = req.query.scope === "all" ? "all" : "review";
+  res.set("Cache-Control", "private, no-store");
+  const claims = await Claim.find(managerClaimFilter(ids,scope)).sort({
     updatedAt: -1
   }).limit(200).lean();
-  res.json({
-    claims
-  });
+  res.json({claims,scope,assignedEmployeeCount:ids.length,limit:200});
 });
 // Record the manager’s decision before handing it to the worker.
 router.post("/claims/:id/decision", async (req, res) => {

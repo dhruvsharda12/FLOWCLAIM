@@ -5,7 +5,7 @@ test("all fixed fixtures and precedence",()=>{for(const c of CASES)assert.equal(
 test("unknown evidence never authorizes a ledger",()=>{assert.equal(reference(normalizeClaim({})),"INCOMPLETE");assert.equal(reference({...clean,audit:"UNKNOWN"}),"INCOMPLETE")});
 test("arbitrary interpreter input is rejected",()=>{assert.throws(()=>encodeEvidence({...clean,policy:'(bye)'}));assert.throws(()=>encodeEvidence({...clean,source:'(bye)'}))});
 test("model delimiters balanced",()=>{let depth=0;for(const c of NATIVE_MODEL){if(c==="(")depth++;if(c===")")depth--;assert.ok(depth>=0)}assert.equal(depth,0)});
-test("real native Premise suite", {skip:process.env.TEST_PREMISE_NATIVE!=="1"}, async()=>{const r=await runSuite();assert.equal(r.engine,"PREMISE_NATIVE");assert.equal(r.passed,r.total,JSON.stringify(r.cases));});
+test("real native Premise suite", {skip:process.env.TEST_PREMISE_NATIVE!=="1"}, async()=>{const r=await runSuite();assert.equal(r.engine,"PREMISE_NATIVE");assert.equal(r.nativeVerified,true);assert.equal(r.passed,r.total,JSON.stringify(r.cases));});
 test("Premise subset evaluator passes fixed cases",()=>{const r=runCompatibilitySuite();assert.equal(r.passed,15);assert.equal(r.nativeVerified,false);assert.equal(r.engine,"PREMISE_SUBSET_JS")});
 test("exhaustive comparison of all valid evidence combinations",()=>{let count=0;function walk(i,f){if(i===FIELDS.length){assert.equal(compatibility(f),reference(f),JSON.stringify(f));count++;return;}const k=FIELDS[i];for(const v of STATES[k])walk(i+1,{...f,[k]:v});}walk(0,{});assert.equal(count,3888);});
 test("comparison is read-only and injection fails",()=>{const f=Object.freeze({...clean});assert.equal(compareCompatibility(f).match,true);assert.throws(()=>compatibility({...f,policy:"(bye)"}));});
