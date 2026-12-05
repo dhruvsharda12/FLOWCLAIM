@@ -93,7 +93,7 @@ test("authenticated submission and real PostgreSQL commitment", {skip:process.en
   assert.equal((await submission.json()).claim.status,"QUEUED");
   const state=createClaimStateClient({internalApiUrl:base+"/internal",internalApiToken:process.env.INTERNAL_API_TOKEN});
   const processClaim=createProcessClaimProcessor({claimState:state,storage:createReceiptStorageClient({internalApiUrl:base+"/internal",internalApiToken:process.env.INTERNAL_API_TOKEN}),fraudEngine:{screen:async()=>({dhash:"1234567812345678",candidates:[]}),verify:async()=>({verdict:"NOT_DUPLICATE"})},receiptAi:{extract:async()=>({ok:true,data:{merchant:"Fixture merchant",transactionDate:date,currency:"INR",totalMinor:50000}}),summarize:async()=>({text:"Test evidence"})},policyEngine,anomalyEngine:createAnomalyEngine({config:{k:5}}),ledger,auditRate:0,auditSecret:"test-only"});
-  async function expectClaim(claimId,status,revision=0){
+  async function expectClaim(claimId,status,revision=0,reviewPending=false){
    if(!realWorker){assert.equal((await processClaim({data:{claimId,revision}})).status,status);return;}
    const deadline=Date.now()+40000;
    let claim;
@@ -103,7 +103,7 @@ test("authenticated submission and real PostgreSQL commitment", {skip:process.en
     assert.equal(response.status,200);
     claim=(await response.json()).claim;
     if(claim.status===status)return;
-    if(["APPROVED","REJECTED","NEEDS_CORRECTION","NEEDS_REVIEW","POSSIBLE_DUPLICATE"].includes(claim.status))break;
+    if(["APPROVED","REJECTED","NEEDS_CORRECTION","NEEDS_REVIEW","POSSIBLE_DUPLICATE"].includes(claim.status)&&!(reviewPending&&["NEEDS_REVIEW","POSSIBLE_DUPLICATE"].includes(claim.status)))break;
     await delay(250);
    }
    assert.equal(claim?.status,status,claim?.transitions?.at(-1)?.reason||claim?.failures?.at(-1)?.message);
@@ -150,7 +150,7 @@ test("authenticated submission and real PostgreSQL commitment", {skip:process.en
     const original=await req("/api/receipts/"+encodeURIComponent(key));assert.equal(original.status,200);
     assert.equal((await req("/api/manager/claims/"+dup+"/decision","POST",{action:"APPROVE",reason:"Must not approve exact duplicates"})).status,409);
     assert.equal((await req("/api/manager/claims/"+dup+"/decision","POST",{action:"REJECT",reason:"Confirmed duplicate test receipt"})).status,202);
-    token=employeeToken;await expectClaim(dup,"REJECTED");
+    token=employeeToken;await expectClaim(dup,"REJECTED",0,true);
     assert.equal((await pool.query("SELECT 1 FROM ledger_entries WHERE claim_id=$1",[dup])).rowCount,0);
     // A disposable review fixture exercises real manager authorization, queue and ledger.
     const originalClaim=await Claim.findOne({claimId:id}).lean();
@@ -160,7 +160,7 @@ test("authenticated submission and real PostgreSQL commitment", {skip:process.en
     await Claim.create({claimId:manualId,employeeId,category:"Food",description:"Manual approval test fixture",expenseDate:date,amount:amountMinor/100,amountMinor,currency:"INR",receiptKey:key,status:"NEEDS_REVIEW",stageResults:{...verifiedStages,audit:{selected:true,rate:100}},revision:0});
     token=employeeToken;assert.equal((await req("/api/manager/claims/"+manualId+"/decision","POST",{action:"APPROVE",reason:"Unauthorized employee test"})).status,403);
     token=managerToken;assert.equal((await req("/api/manager/claims/"+manualId+"/decision","POST",{action:"APPROVE",reason:"Verified review fixture approval"})).status,202);
-    token=employeeToken;await expectClaim(manualId,"APPROVED");
+    token=employeeToken;await expectClaim(manualId,"APPROVED",0,true);
     assert.equal((await pool.query("SELECT 1 FROM ledger_entries WHERE claim_id=$1",[manualId])).rowCount,1);
     console.log("Integration PASS: manager all claims, receipt access, exact duplicate reject and manual approval via real worker");
   }
